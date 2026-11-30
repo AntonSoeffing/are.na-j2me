@@ -275,6 +275,8 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
         editor.done();
         check("2 selected".equals(ui.top().title()), "preselected: " + ui.top().title());
         shot("24-picker-recent");
+        press(CLEAR);
+        check("Send to".equals(ui.top().title()), "all unmarked: " + ui.top().title());
         press('#');
         waitForSent(2);
         String second = (String) server.blocks.elementAt(1);
@@ -296,7 +298,7 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
         check(app.outbox.all().length == 0 && "Camera".equals(ui.top().title()), "retake");
         press(SOFT_LEFT);
         waitForTitle("Photo");
-        check(camera.width == 640, "default size");
+        check(camera.width == 1600, "default size");
         press('#');
         check(ui.top() instanceof HomeScreen, "home after #");
         waitForSent(3);
@@ -395,7 +397,7 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
         press(DOWN);
         press(DOWN);
         press(FIRE);
-        check(app.photoWidth() == 1280, "next size");
+        check(app.photoWidth() == 640, "next size");
         shot("34-menu");
         press(SOFT_RIGHT);
 
@@ -410,7 +412,7 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
         ui.close();
         FakeAreNa again = new FakeAreNa();
         start(again);
-        check(app.outbox.count(Item.QUEUED) == 1 && app.photoWidth() == 1280
+        check(app.outbox.count(Item.QUEUED) == 1 && app.photoWidth() == 640
                 && app.recents().last.length == 2, "after restart");
         app.startWork();
         waitForSent(1);

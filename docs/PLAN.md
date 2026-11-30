@@ -52,11 +52,11 @@ docs/      device-notes.md (probe results), install.md (cert + signed-JAD steps)
 - **Global keys**: camera key = open viewfinder from anywhere, press again to shoot. Soft-L = primary action (Send/Done). Soft-R = back. End closes the app, so every capture is persisted as soon as it is taken. C = delete character or deselect. Volume ± = page up/down in lists, zoom in the viewfinder.
 - **Text**: native `TextBox` so the phone's T9 dictionary works (a Canvas can't provide it). Then the picker.
 - **Voice**: hold Center to record, release to stop (walkie-talkie). AMR via `capture://audio`. Review screen: play / re-record / send.
-- **Camera**: `capture://video` viewfinder, `getSnapshot` JPEG. On EDGE the default is about 640×480 (configurable). Shows a quick preview; Soft-L accepts.
+- **Camera**: `capture://video` viewfinder, `getSnapshot` JPEG. The default is the largest size, 1600×1200 (changed 2026-11-30; configurable). Shows a quick preview; Soft-L accepts.
 - **Gallery**: JSR-75 listing of `fileconn.dir.photos` and the memory stick DCIM, newest first. Only the selected image gets previewed (no 2 MP thumbnail decoding). The original file is streamed to S3.
 - **Optional title/description**: one keypress (`*`) on the review screen opens a TextBox. Otherwise it is skipped, because speed comes first.
 - **Channel picker** (Canvas):
-  - The list opens with **recent channels on top** (MRU in RMS), then all channels alphabetically. The last-used set is preselected.
+  - The list opens with **recent channels on top** (MRU in RMS), then all channels alphabetically. The last-used set is preselected; C unmarks all.
   - Center toggles selection (multi-select, cap of 20). The header shows "3 selected".
   - Slider open: **T9-style digit search**, like an old phonebook. `2` matches a/b/c at word starts, one keypress per letter, no multi-tap. `0` clears the search.
   - `#` = **send to the same channels as last time** immediately. That makes the fastest path 2 presses after capture.

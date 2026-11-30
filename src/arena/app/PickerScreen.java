@@ -62,6 +62,9 @@ final class PickerScreen extends ListScreen {
         if (p.typed().length() > 0) {
             return p.size() > 0 ? "0 shows all, C deletes" : "No match. 0 shows all";
         }
+        if (p.markedCount() > 0) {
+            return "C unmarks all   * title";
+        }
         int last = flow.lastChannels().length;
         return (last > 0 ? "# same as last (" + last + ")   " : "keys search   ") + "* title";
     }

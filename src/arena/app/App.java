@@ -59,7 +59,8 @@ public final class App implements Ui.KeyListener {
     /* Why the last thing failed, until something succeeds. */
     private String problem;
     private Recents recents = Recents.none();
-    private int photoSize;
+    /* An index into PHOTO_SIZES; the largest until another is chosen. */
+    private int photoSize = PHOTO_SIZES.length - 1;
 
     /**
      * @param certificates the cache the dialer's server check uses

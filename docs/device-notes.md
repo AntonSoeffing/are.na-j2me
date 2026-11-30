@@ -103,3 +103,12 @@ There is no separate Back key. Activity menu key not recorded.
 - While data is in use the phone draws a globe icon over the top right of a full-screen canvas, about 25 x 21 px.
 - The medium font is wider than the emulator's: "Channels" is about 78 px.
 - Not tried: photo sizes above 640x480.
+
+## New signing keys and Are.na 0.3.0 (2026-11-30, reported by the user)
+- Second root "Arena J2ME Root 2" installed the same way as the first.
+- Installing 0.3.0 signed with it over the app signed with the old key: the phone said the new version is from another source and asked whether to keep the data. "Yes" kept it.
+- The title bar and home tiles look right. A note and a photo send. A new channel is created and receives the capture.
+- While a picture is taken, the viewfinder covers the content area: of the text there only "Ta" showed.
+
+## Are.na 0.3.1 (2026-11-30, reported by the user)
+- Photos at 1600x1200, "Taking picture..." as a soft key label, C unmarking all channels and volume paging in lists work.

@@ -46,7 +46,9 @@ final class CameraScreen extends Screen {
     }
 
     protected synchronized String leftLabel() {
-        return state == READY ? "Shoot" : state == FAILED ? "Retry" : null;
+        // The viewfinder covers the content, so what happens now is said down here.
+        return state == READY ? "Shoot" : state == TAKING ? "Taking picture..."
+                : state == FAILED ? "Retry" : null;
     }
 
     protected synchronized void paint(Graphics g, int width, int height) {
@@ -55,8 +57,6 @@ final class CameraScreen extends Screen {
         String text = message;
         if (state == OPENING) {
             text = "Starting the camera...";
-        } else if (state == TAKING) {
-            text = "Taking the picture...";
         }
         if (text != null) {
             g.setColor(0xffffff);

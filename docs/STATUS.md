@@ -2,39 +2,25 @@
 
 Read with `PLAN.md` (design) and `device-notes.md` (measurements from the phone).
 
-## Next: test 0.3.0 first
-**0.3.0 is untested on the phone. Test it, and fix what fails, before starting M4 or anything else new.** It has only passed the PC tests (`-Offline`) and the emulator tests (95 checks), with a made-up server.
+## Next: M4, voice and gallery
+M0 to M3 are done. The user reported on 2026-11-30 that app **0.3.1** works on the phone, and it is merged into `master`. Start M4 on a new branch from `master`; give the next phone build version 0.4.0.
 
-This work is on branch `m3-capture`, pushed but not merged: `master` stops at app 0.1.0. Merge it once 0.3.0 has passed on the phone and the user agrees.
+M4 (see `PLAN.md`): hold-to-record voice capture, and a gallery picker with streaming upload. The two home tiles are greyed and only show a notice.
 
-Build: the signed 0.3.0 is in `dist\` (not in git; `.\build.ps1` makes it again). The user installs it (see Deploy below) and sends photos.
+Starting points:
+- **Check first, from the PC:** whether Are.na accepts and plays `audio/amr` (open since M0). The phone lists only `amr`, `amr-nb` and `pcm` for audio, so a refusal changes the voice design. Uploads go to the test channel only.
+- **Gallery:** the original file is streamed to S3 (`net/RequestBody`, which is opened again for every try). The outbox so far keeps media bytes in RMS (`store/Outbox`, `store/Item`), so it needs a kind of item that points to a file. Camera pictures are in `file:///c:/camera/`, the memory card is `file:///e:/`.
+- **Voice:** `build.ps1` needs the recording permission in the JAD.
+- The upload content type and the file name in `sync/Uploader` are fixed to JPEG.
 
-**First: give the phone the new root certificate.** The signing keys were replaced on 2026-11-30 ("Arena J2ME Root 2", see Two computers) and the phone does not have them yet. With them, the offline and `-Account` PC tests and the 95 emulator checks pass.
-- [ ] Copy `signing\phone\arena-ca2.cer` and `default_upgrade.xml` to `/tpa/preset/default` (flash mode and tool as in `device-notes.md`; A2Uploader is in `%USERPROFILE%\sync\temp\w910_dev\a2uploader`), reboot, and find the certificate in the phone's security settings. The old root can stay.
-- [ ] Send anything still in the 0.2.0 outbox before installing: with a new signer the phone may refuse the update or drop the app's data. If so, remove the old app, install again and import `arena-token.txt`.
+Later, asked for by the user: a settings screen (with a choice of start screen) and dark mode.
 
 ## Two computers
 The user works on this project from two PCs.
 - Pull at the start of a session. Before changing PCs, commit and push (when the user agrees).
-- Both PCs need the same `signing\` folder, or an update from one may not install over a build from the other. The current one has the keys of 2026-11-30.
+- Both PCs need the same `signing\` folder, or an update from one may not install over a build from the other. The current one has the keys of 2026-11-30 ("Arena J2ME Root 2"); the phone has that root and runs builds signed with it.
 - [ ] Copy it to the other PC, replacing the older `signing\` there. Until then, do not put a build from that PC on the phone.
 - Each PC has its own `arena-token.txt`.
-
-On the phone:
-- [ ] No list of entries at start; token, channels and outbox kept over the update from 0.2.0.
-- [ ] Title bar text clear of the globe icon, also during an upload.
-- [ ] Home tiles: "Channels" inside its box (the layout was worked out from a photo; the emulator's font is smaller).
-- [ ] A note and a photo still send, as in 0.2.0 (the picker has a new first row, and the app start-up changed).
-- [ ] "+ New channel" (Up once in the picker): name, then visibility; back in the picker with it marked; it is on Are.na with that visibility; the capture arrives in it.
-- [ ] New channel without a connection: an error with Retry and Back, and the capture is kept.
-- [ ] Photo sizes above 640x480 (Menu, "Photo size" steps through three): snapshot, preview, storing about 500 KB in RMS, upload.
-- [ ] Still open from 0.1.0: volume paging.
-
-Channel creation has **never run against the real server**: only the test channel was approved for writes. It can be tried from the PC first if the user agrees to a new private test channel. That would also confirm that the channel listing returns `metadata`, which the lost-reply check relies on (taken from the API spec).
-
-After that:
-1. M4: voice capture (hold to record) and the gallery picker with streaming upload.
-2. Later, asked for by the user: settings screen (with a choice of start screen) and dark mode.
 
 ## Done
 - **M0:** `build.ps1`, probe MIDlet, PC test harness, image host TLS check. The AMR upload check is still open, and the user ranks it low (voice is M4).
@@ -53,21 +39,23 @@ After that:
   - Every block is created with `metadata.arena_j2me = <random mark>`. After a lost reply the uploader looks for the mark among the 40 newest blocks of the first channel before sending again.
   - Note (`TextBox`, saved every 3 s while typing), camera (`capture/MmapiCamera`), review, channel picker (recent first, digit search, `#` repeats the last send), outbox and item screens.
   - TLS sends 4 KB records from one buffer; the next X25519 key is made while the uploader is idle; it connects as soon as something is captured.
-- **0.3.0 (written, not yet tested on the phone; see Next):**
+- **0.3.0 and 0.3.1**, tested on the phone:
   - One MIDlet only, so the phone no longer asks which entry to start.
   - The title bar leaves its right corner (`Theme.CORNER`) to the phone's network icon; home tiles are sized from the font.
   - "+ New channel" above the channels in the picker: name, visibility, `sync/ChannelCreation`, then back with it marked. After a lost reply it looks for its `metadata` mark in the channel list before creating again.
+  - Photos are 1600x1200 by default; the picker says that C unmarks all channels; "Taking picture..." is a soft key label, clear of the viewfinder.
 
 ## Things to know
 **Not built**
 - Voice and gallery (M4); browsing, server search in the picker (M5).
+- Not testable on this phone, accepted: creating a channel without a connection (the phone does not start without a SIM).
 - Camera zoom on the volume keys.
 - Offline channel creation: unlike captures, a new channel is not queued.
 - The recording permission is not yet in the JAD.
 - Exit stops sending; queued items go out at the next start.
 
 **Differences from the plan**
-- Photos are kept in RMS only, not in JSR-75 files: no file prompts and no leftover files. M4 gallery uploads should stream the original file (`net/RequestBody`).
+- Photos are kept in RMS only, not in JSR-75 files: no file prompts and no leftover files. A sent photo is deleted. At 1600x1200 one is roughly 500 KB, and the phone memory had about 8 MB free.
 
 **API (measured from the PC)**
 - 92 channels fit one `per=100` page: 122 KB plain, 11 KB with `Accept-Encoding: gzip`, sent chunked. Stored on the phone they take 6 KB.
@@ -87,12 +75,13 @@ After that:
 - PC tests: `.\desktop\test.ps1` (`-Offline` skips the live servers, `-Account` also reads the real channel list, `-Upload` creates two blocks in the test channel). It lists the MIDP-free sources it compiles.
 - Emulator tests: `.\tools\emulator-test.ps1`. Drives the app by key codes with real RMS and file access, a made-up server, editor and camera, then the emulator's camera and one real TLS connection with an invalid token. Screen pictures land in `build\emulator-run`. The user need not touch it.
 - By hand: `emulator.exe -Xdevice:SonyEricsson_JP8_240x320_Emu -Xdomain:maximum -classpath <full path>\dist\Arena.jar arena.midlet.ArenaMidlet` (in `C:\SonyEricsson\JavaME_SDK_CLDC\WTK2\bin`). Stop the `emulator` and `zayit` processes afterwards.
-- Deploy: USB mass storage, copy **both** `.jar` and `.jad` to `other` on the drive labelled `PHONE`, then open the `.jad` on the phone. If Windows will not eject, flush with `Write-VolumeCache` and unplug.
-- The user sends phone screen photos to `C:\Users\anton\Downloads\dump`.
+- Deploy: USB mass storage, overwrite **both** `.jar` and `.jad` in `other` on the drive labelled `PHONE`, then eject it; the user opens the `.jad` on the phone. The Explorer "Eject" verb may leave it mounted: lock and dismount the volume with `DeviceIoControl`, then `IOCTL_STORAGE_EJECT_MEDIA` (size 0 afterwards).
+- The user sends phone screen photos to `Downloads\dump` (create it if missing).
+- Installing a root certificate needs flash mode (`device-notes.md`). On the second PC, A2Uploader is in `%USERPROFILE%\sync\temp\w910_dev\a2uploader`.
 - Trusted issuers: `sh tools/make-pins.sh`.
 - New signing keys, only if every copy of `signing\` is lost: `.\tools\make-signing.ps1 -Name '<a name not yet on the phone>'`.
 - After installing the SE SDK, open a new terminal: the emulator needs a library folder that the installer adds to PATH.
 
 **Working agreements**
-- Commit or push only when asked. Remote: private `AntonSoeffing/are.na-j2me`.
+- Commit, merge or push only when asked. Remote: private `AntonSoeffing/are.na-j2me`.
 - Back up `signing\` outside git (the keys of 2026-11-30: not yet confirmed done).

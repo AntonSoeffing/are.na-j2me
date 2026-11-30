@@ -20,7 +20,7 @@ $camera = 'javax.microedition.media.control.VideoControl.getSnapshot'
 # One MIDlet per suite: with more, the phone asks which to start every time.
 $targets = @{
     app = @{
-        File = 'Arena'; Name = 'Are.na'; Version = '0.3.0'
+        File = 'Arena'; Name = 'Are.na'; Version = '0.3.1'
         Class = 'arena.midlet.ArenaMidlet'
         Sources = @('src')
         Libraries = 'cldcapi11', 'midpapi20', 'jsr75', 'mmapi'
