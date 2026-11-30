@@ -13,6 +13,18 @@ public abstract class Screen {
 
     public abstract String title();
 
+    /** The screen is now the one on display. May be called again without a change. */
+    protected void shown() {
+    }
+
+    /** Something outside the app is over it, such as a call or a question. */
+    protected void covered() {
+    }
+
+    /** The screen has been closed or another one put on top of it. */
+    protected void left() {
+    }
+
     /** Short text at the right of the title bar, or null. */
     protected String badge() {
         return null;

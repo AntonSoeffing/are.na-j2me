@@ -2,6 +2,7 @@ package arena.emutest;
 
 import arena.api.ArenaApi;
 import arena.app.App;
+import arena.app.Flow;
 import arena.app.HomeScreen;
 import arena.app.SetupScreen;
 import arena.net.Dialer;
@@ -12,7 +13,10 @@ import arena.net.MidpSocketTransport;
 import arena.net.ResponseHandler;
 import arena.net.TlsDialer;
 import arena.net.TransportFactory;
+import arena.capture.Camera;
+import arena.capture.MmapiCamera;
 import arena.store.Entropy;
+import arena.store.Item;
 import arena.store.Records;
 import arena.store.TokenFile;
 import arena.tls.CertificateCache;
@@ -43,6 +47,9 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
     private static final int SOFT_RIGHT = -7;
     private static final int UP = -1;
     private static final int DOWN = -2;
+    private static final int LEFT = -3;
+    private static final int CLEAR = -8;
+    private static final int CAMERA = -24;
     private static final int FIRE = -5;
     private static final int VOLUME_DOWN = -37;
 
@@ -54,6 +61,9 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
     private boolean started;
     private Ui ui;
     private App app;
+    private Flow flow;
+    private FakeEditor editor;
+    private FakeCamera camera;
     private boolean exited;
 
     protected void startApp() {
@@ -72,9 +82,16 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
     public void run() {
         try {
             offline();
+            capture();
         } catch (Throwable e) {
             check(false, "stopped: " + e);
             e.printStackTrace();
+        }
+        try {
+            realCamera();
+        } catch (Throwable e) {
+            // Not a failure of the app: the emulator may have no camera.
+            System.out.println("camera in the emulator: " + e);
         }
         try {
             online();
@@ -86,7 +103,9 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
     }
 
     private void offline() throws Exception {
-        String[] stores = {App.ACCOUNT_STORE, App.CHANNEL_STORE, App.CERTIFICATE_STORE, "entropy"};
+        String[] stores = {App.ACCOUNT_STORE, App.CHANNEL_STORE, App.CERTIFICATE_STORE,
+            App.OUTBOX_STORE, App.PHOTO_STORE, App.RECENT_STORE, App.SETTINGS_STORE,
+            App.NOTE_STORE, "entropy"};
         for (int i = 0; i < stores.length; i++) {
             Records.delete(stores[i]);
         }
@@ -139,7 +158,7 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
                 "token not stored in the clear");
         shot("05-home");
 
-        press(UP);
+        press(LEFT);
         shot("06-home-notice");
         press(DOWN);
         check("Channels".equals(ui.top().title()), "channels screen");
@@ -208,6 +227,266 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
         check(app.account() == null, "nothing to import");
     }
 
+    /* Notes and photos from the key press to the server. */
+    private void capture() throws Exception {
+        final String tokenUrl = writeTokenFile(TOKEN);
+        FakeAreNa server = new FakeAreNa();
+        start(server);
+        app.importToken();
+        app.refresh();
+        waitForRefresh();
+        TokenFile.delete(tokenUrl);
+        ui.popToRoot();
+
+        // A note: type it, search, mark two channels, send.
+        press(UP);
+        check(editor.isOpen() && "Note".equals(editor.title), "up writes a note");
+        editor.type("A note\nfrom the emulator, with \"quotes\"");
+        editor.done();
+        check("Send to".equals(ui.top().title()), "picker: " + ui.top().title());
+        shot("20-picker");
+        // "Gzip" on the keypad.
+        press('4');
+        press('9');
+        press('4');
+        press('7');
+        shot("21-picker-search");
+        press(FIRE);
+        check("1 selected".equals(ui.top().title()), "marked: " + ui.top().title());
+        press(CLEAR);
+        press('0');
+        press(DOWN);
+        press(FIRE);
+        check("2 selected".equals(ui.top().title()), "two marked: " + ui.top().title());
+        shot("22-picker-marked");
+        press(SOFT_LEFT);
+        check(ui.top() instanceof HomeScreen, "home at once");
+        waitForSent(1);
+        String first = (String) server.blocks.elementAt(0);
+        check(first.startsWith("{\"value\":\"A note\\nfrom the emulator, with \\\"quotes\\\"\""),
+                "note sent: " + first);
+        check(app.recents().last.length == 2, "channels remembered");
+        shot("23-home-sent");
+
+        // The same channels again with one key.
+        press(UP);
+        check("".equals(editor.current()), "empty editor");
+        editor.type("Second note");
+        editor.done();
+        check("2 selected".equals(ui.top().title()), "preselected: " + ui.top().title());
+        shot("24-picker-recent");
+        press('#');
+        waitForSent(2);
+        String second = (String) server.blocks.elementAt(1);
+        check(channelsOf(second).equals(channelsOf(first)), "same channels: " + second);
+
+        // A photo, thrown away and taken again.
+        press(FIRE);
+        check("Camera".equals(ui.top().title()), "centre opens the camera");
+        waitFor(camera, 1, 0);
+        shot("25-camera");
+        press(CAMERA);
+        waitForTitle("Photo");
+        waitFor(camera, 1, 1);
+        check(app.outbox.count(Item.DRAFT) == 1, "saved when taken");
+        Thread.sleep(500);
+        shot("26-review");
+        press(SOFT_RIGHT);
+        waitFor(camera, 2, 1);
+        check(app.outbox.all().length == 0 && "Camera".equals(ui.top().title()), "retake");
+        press(SOFT_LEFT);
+        waitForTitle("Photo");
+        check(camera.width == 640, "default size");
+        press('#');
+        check(ui.top() instanceof HomeScreen, "home after #");
+        waitForSent(3);
+        int length = Fixtures.PHOTO_JPEG_HEX.length() / 2;
+        check(server.uploaded == length, "uploaded " + server.uploaded + " of " + length);
+        check(((String) server.blocks.elementAt(2)).indexOf(
+                "https://s3.amazonaws.com/arena_images-temp/uploads/u/p.jpg") > 0, "photo block");
+        check(Records.read(App.PHOTO_STORE) == null, "photo cleared");
+
+        // The camera key works from other screens, and leaving stops the camera.
+        press(DOWN);
+        press(CAMERA);
+        waitFor(camera, 3, 2);
+        press(SOFT_RIGHT);
+        waitFor(camera, 3, 3);
+        check("Channels".equals(ui.top().title()), "back from the camera");
+        press(SOFT_RIGHT);
+        camera.refuse = true;
+        press(FIRE);
+        Thread.sleep(300);
+        shot("27-camera-refused");
+        press(SOFT_RIGHT);
+        camera.refuse = false;
+
+        // A reply that never comes: the block is looked for, not sent twice.
+        server.loseBlockReply = true;
+        press(UP);
+        editor.type("Doubtful note");
+        editor.done();
+        press('#');
+        for (int i = 0; i < 200 && app.uploader.retryIn() == 0; i++) {
+            Thread.sleep(50);
+        }
+        check(app.outbox.all().length == 1 && app.outbox.all()[0].maybeSent, "in doubt");
+        shot("28-home-waiting");
+        press(SOFT_LEFT);
+        press(FIRE);
+        check("Outbox".equals(ui.top().title()), "outbox");
+        shot("29-outbox");
+        press(FIRE);
+        shot("30-item-doubt");
+        press(SOFT_RIGHT);
+        press(SOFT_LEFT);
+        waitForSent(4);
+        check(server.blocks.size() == 4, "not sent twice: " + server.blocks.size());
+        press(SOFT_RIGHT);
+
+        // Going back from the channels of a note returns to its text.
+        press(UP);
+        editor.type("Unsent");
+        editor.done();
+        press(SOFT_RIGHT);
+        check(editor.isOpen() && "Unsent".equals(editor.current()), "text again");
+        editor.type("Unsent, changed");
+        editor.done();
+        press('*');
+        check("Title".equals(editor.title), "title editor");
+        editor.type("My title");
+        editor.done();
+        editor.type("Some words");
+        editor.done();
+        press(SOFT_RIGHT);
+        editor.back();
+        check(ui.top() instanceof HomeScreen && app.outbox.count(Item.DRAFT) == 1, "a draft");
+        Item draft = app.outbox.all()[0];
+        check("Unsent, changed".equals(draft.text) && "My title".equals(draft.title)
+                && "Some words".equals(draft.description), "draft kept whole");
+        shot("31-home-draft");
+        press(SOFT_LEFT);
+        press(FIRE);
+        press(FIRE);
+        shot("32-item-draft");
+        press(UP);
+        press(FIRE);
+        check("Delete".equals(ui.top().title()), "asks first");
+        press(SOFT_LEFT);
+        check(app.outbox.all().length == 0, "deleted");
+        shot("33-outbox-empty");
+        press(SOFT_RIGHT);
+        check(ui.top() instanceof HomeScreen && !exited, "home again");
+
+        // Half a note survives.
+        press(UP);
+        editor.type("Half a thou");
+        flow.saveEdit();
+        check("Half a thou".equals(app.noteDraft()), "saved while typing");
+        editor.back();
+        press(UP);
+        check("Half a thou".equals(editor.current()), "offered again");
+        editor.type("");
+        editor.back();
+        check("".equals(app.noteDraft()), "cleared");
+
+        // Menu: the photo size.
+        press(SOFT_LEFT);
+        press(DOWN);
+        press(DOWN);
+        press(FIRE);
+        check(app.photoWidth() == 1280, "next size");
+        shot("34-menu");
+        press(SOFT_RIGHT);
+
+        // Queued items and settings outlive the app.
+        server.mode = FakeAreNa.SILENT;
+        press(UP);
+        editor.type("Kept over a restart");
+        editor.done();
+        press('#');
+        Thread.sleep(300);
+        app.shutdown();
+        ui.close();
+        FakeAreNa again = new FakeAreNa();
+        start(again);
+        check(app.outbox.count(Item.QUEUED) == 1 && app.photoWidth() == 1280
+                && app.recents().last.length == 2, "after restart");
+        app.startWork();
+        waitForSent(1);
+        check(((String) again.blocks.elementAt(0)).indexOf("Kept over a restart") > 0,
+                "sent after restart");
+
+        // A new channel from the picker, marked on the way back.
+        press(UP);
+        editor.type("For a new channel");
+        editor.done();
+        press(CLEAR);
+        press(UP);
+        shot("35-picker-new-row");
+        press(FIRE);
+        check("Channel name".equals(editor.title), "asks for a name: " + editor.title);
+        editor.type("  Made on the phone ");
+        editor.done();
+        check("Made on the phone".equals(ui.top().title()), "asks who may see it");
+        shot("36-visibility");
+        again.mode = FakeAreNa.REJECTING;
+        press(FIRE);
+        Thread.sleep(500);
+        check("New channel".equals(ui.top().title()) && again.channels.size() == 0, "refused");
+        shot("37-create-refused");
+        again.mode = FakeAreNa.NORMAL;
+        press(SOFT_LEFT);
+        waitForTitle("1 selected");
+        check(again.channels.size() == 1 && ((String) again.channels.elementAt(0))
+                .indexOf("\"visibility\":\"private\"") > 0, "private channel asked for");
+        check(app.channels().size() == 41 && app.channels().get(0).id == 999, "in the list");
+        shot("38-picker-created");
+        press(SOFT_LEFT);
+        waitForSent(2);
+        String last = (String) again.blocks.elementAt(1);
+        check("\"channels\":[{\"id\":999}]}".equals(channelsOf(last)), "sent there: " + last);
+        app.shutdown();
+        ui.close();
+    }
+
+    /* Whether the phone's camera code runs here; the pictures are not judged. */
+    private void realCamera() throws Exception {
+        Camera real = new MmapiCamera();
+        try {
+            real.open(ui, 0, ui.contentTop(), ui.getWidth(), ui.contentHeight());
+            byte[] jpeg = real.snapshot(640, 480);
+            Image image = Image.createImage(jpeg, 0, jpeg.length);
+            System.out.println("camera in the emulator: " + jpeg.length + " bytes, "
+                    + image.getWidth() + "x" + image.getHeight());
+        } finally {
+            real.close();
+        }
+    }
+
+    private void waitForSent(int count) throws InterruptedException {
+        for (int i = 0; i < 200 && (app.uploader.sentCount() < count
+                || app.outbox.count(Item.QUEUED) > 0); i++) {
+            Thread.sleep(50);
+        }
+        check(app.uploader.sentCount() == count && app.outbox.count(Item.QUEUED) == 0,
+                "sent " + count + ": " + app.sendStatus());
+    }
+
+    private void waitFor(FakeCamera c, int opened, int closed) throws InterruptedException {
+        for (int i = 0; i < 100 && (c.opened != opened || c.closed != closed); i++) {
+            Thread.sleep(50);
+        }
+        // Time for the screen to learn of it.
+        Thread.sleep(100);
+        check(c.opened == opened && c.closed == closed,
+                "camera opened " + c.opened + ", closed " + c.closed);
+    }
+
+    private static String channelsOf(String block) {
+        return block.substring(block.indexOf("\"channels\":"));
+    }
+
     /* The phone's own socket, our TLS, and the real server. */
     private void online() throws Exception {
         Entropy entropy = app.entropy;
@@ -250,6 +529,9 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
         exited = false;
         app = new App(new Entropy(), new CertificateCache(), dialer, DEVICE);
         ui = new Ui(app);
+        editor = new FakeEditor();
+        camera = new FakeCamera();
+        flow = new Flow(app, ui, editor, camera);
         final Ui canvas = ui;
         app.setListener(new Runnable() {
             public void run() {
@@ -257,7 +539,7 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
             }
         });
         app.load();
-        ui.push(new HomeScreen(app, new Runnable() {
+        ui.push(new HomeScreen(flow, new Runnable() {
             public void run() {
                 app.shutdown();
                 exited = true;

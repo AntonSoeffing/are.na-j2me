@@ -2,7 +2,9 @@
 #   .\desktop\test.ps1            offline checks, then live TLS to Are.na and S3
 #   .\desktop\test.ps1 -Offline   offline checks only
 #   .\desktop\test.ps1 -Account   also read the channel list of the account in arena-token.txt
-param([switch]$Offline, [switch]$Account)
+#   .\desktop\test.ps1 -Upload    also create a note and a photo block, in the private
+#                                 channel are.na-j2me-test only
+param([switch]$Offline, [switch]$Account, [switch]$Upload)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -12,12 +14,14 @@ $out  = Join-Path $root 'build\desktop'
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 New-Item -ItemType Directory -Force $out | Out-Null
 
-# Left out: arena.app, arena.ui, arena.midlet and the classes that use MIDP or JSR-75.
+# Left out: arena.app, arena.ui, arena.capture, arena.midlet and the classes that use
+# MIDP or JSR-75.
 $dirs = "$root\src\arena\tls", "$root\src\arena\net", "$root\src\arena\json",
     "$root\src\arena\api", "$root\src\arena\sync", "$PSScriptRoot\src"
 $sources = @(Get-ChildItem $dirs -Recurse -Filter *.java |
     Where-Object Name -ne 'MidpSocketTransport.java' | ForEach-Object FullName)
-$sources += 'Entropy', 'ChannelList', 'Account' | ForEach-Object { "$root\src\arena\store\$_.java" }
+$sources += 'Entropy', 'ChannelList', 'Account', 'BlobStore', 'Item', 'Outbox', 'Recents',
+    'Keypad', 'ChannelPick' | ForEach-Object { "$root\src\arena\store\$_.java" }
 & "$jdk\javac.exe" -nowarn -encoding UTF-8 -d $out @sources
 if ($LASTEXITCODE -ne 0) { throw 'javac failed' }
 
@@ -32,9 +36,13 @@ New-Item -ItemType Directory -Force $pki | Out-Null
 Invoke-Check 'server check tests' 'arena.desktop.ServerCheckTest', $pki
 Invoke-Check 'network tests' 'arena.desktop.NetTest'
 Invoke-Check 'data tests' 'arena.desktop.DataTest'
+Invoke-Check 'upload tests' 'arena.desktop.UploadTest'
 if (-not $Offline) {
     Invoke-Check 'TLS smoke test' 'arena.desktop.TlsSmoke'
 }
 if ($Account) {
     Invoke-Check 'account smoke test' 'arena.desktop.AccountSmoke', (Join-Path $root 'arena-token.txt')
+}
+if ($Upload) {
+    Invoke-Check 'upload smoke test' 'arena.desktop.UploadSmoke', (Join-Path $root 'arena-token.txt')
 }

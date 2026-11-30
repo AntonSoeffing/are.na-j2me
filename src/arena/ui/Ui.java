@@ -16,10 +16,19 @@ public final class Ui extends Canvas {
 
     private final Vector screens = new Vector();
     private final KeyListener listener;
+    /* What the camera key does on screens that do not use it. */
+    private Runnable cameraAction;
+    /* The screen last found on top, and whether the canvas is on display. */
+    private Screen front;
+    private boolean visible;
 
     public Ui(KeyListener listener) {
         this.listener = listener;
         setFullScreenMode(true);
+    }
+
+    public void setCameraAction(Runnable cameraAction) {
+        this.cameraAction = cameraAction;
     }
 
     public void push(Screen screen) {
@@ -27,7 +36,7 @@ public final class Ui extends Canvas {
             screen.ui = this;
             screens.addElement(screen);
         }
-        repaint();
+        changed();
     }
 
     /** Puts a screen in the place of another, or on top if that one has gone. */
@@ -41,7 +50,7 @@ public final class Ui extends Canvas {
                 screens.setElementAt(screen, at);
             }
         }
-        repaint();
+        changed();
     }
 
     /** Takes a screen off the stack. The first screen stays. */
@@ -51,7 +60,7 @@ public final class Ui extends Canvas {
                 screens.removeElement(screen);
             }
         }
-        repaint();
+        changed();
     }
 
     public void popToRoot() {
@@ -60,12 +69,57 @@ public final class Ui extends Canvas {
                 screens.removeElementAt(screens.size() - 1);
             }
         }
-        repaint();
+        changed();
+    }
+
+    /** Tells the screen on top that the app is closing. */
+    public void close() {
+        Screen old;
+        synchronized (screens) {
+            old = front;
+            front = null;
+            visible = false;
+        }
+        if (old != null) {
+            old.left();
+        }
     }
 
     public Screen top() {
         synchronized (screens) {
             return screens.isEmpty() ? null : (Screen) screens.lastElement();
+        }
+    }
+
+    /** Where on the display a screen's content starts. */
+    public int contentTop() {
+        return Theme.BOLD.getHeight() + 8;
+    }
+
+    /** The height a screen's content gets on this display. */
+    public int contentHeight() {
+        return getHeight() - contentTop() - (Theme.BOLD.getHeight() + 6);
+    }
+
+    protected void showNotify() {
+        Screen screen;
+        synchronized (screens) {
+            visible = true;
+            screen = front;
+        }
+        if (screen != null) {
+            screen.shown();
+        }
+    }
+
+    protected void hideNotify() {
+        Screen screen;
+        synchronized (screens) {
+            visible = false;
+            screen = front;
+        }
+        if (screen != null) {
+            screen.covered();
         }
     }
 
@@ -81,15 +135,16 @@ public final class Ui extends Canvas {
         if (screen == null) {
             return;
         }
-        int header = Theme.BOLD.getHeight() + 8;
+        int header = contentTop();
         int footer = Theme.BOLD.getHeight() + 6;
 
         String badge = screen.badge();
-        int room = width - 2 * Theme.MARGIN;
+        int edge = width - Theme.CORNER;
+        int room = edge - Theme.MARGIN;
         if (badge != null) {
             g.setFont(Theme.SMALL);
             g.setColor(Theme.MUTED);
-            g.drawString(badge, width - Theme.MARGIN, (header - Theme.SMALL.getHeight()) / 2,
+            g.drawString(badge, edge, (header - Theme.SMALL.getHeight()) / 2,
                     Graphics.TOP | Graphics.RIGHT);
             room -= Theme.SMALL.stringWidth(badge) + Theme.MARGIN;
         }
@@ -147,8 +202,34 @@ public final class Ui extends Canvas {
 
     private void dispatch(int key) {
         Screen screen = top();
-        if (screen != null && !screen.key(key) && key == Keys.SOFT_RIGHT) {
-            remove(screen);
+        if (screen != null && !screen.key(key)) {
+            if (key == Keys.SOFT_RIGHT) {
+                remove(screen);
+            } else if (key == Keys.CAMERA && cameraAction != null) {
+                cameraAction.run();
+            }
+        }
+        repaint();
+    }
+
+    /* Lets the screens know when the one on top is another. */
+    private void changed() {
+        Screen old;
+        Screen now;
+        boolean show;
+        synchronized (screens) {
+            old = front;
+            now = screens.isEmpty() ? null : (Screen) screens.lastElement();
+            front = now;
+            show = visible;
+        }
+        if (old != now) {
+            if (old != null) {
+                old.left();
+            }
+            if (show && now != null) {
+                now.shown();
+            }
         }
         repaint();
     }

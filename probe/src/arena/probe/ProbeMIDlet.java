@@ -35,7 +35,7 @@ public class ProbeMIDlet extends MIDlet implements CommandListener, Runnable {
         if (form != null) {
             return;
         }
-        form = new Form("Arena Probe 0.3");
+        form = new Form("Arena Probe 0.4");
         form.addCommand(exit);
         form.addCommand(run);
         form.addCommand(keys);
@@ -84,6 +84,9 @@ public class ProbeMIDlet extends MIDlet implements CommandListener, Runnable {
             line("entropy " + since(t));
             line("random keys " + entropy.keyCount() + "/" + Entropy.KEYS_NEEDED
                     + (entropy.isReady() ? " ready" : " not ready"));
+
+            // First, as it is the open question and needs one connection.
+            release("api.are.na");
 
             // The first connection also pays for the permission prompt and
             // for bringing up mobile data, so it is not part of the figures.
@@ -197,6 +200,63 @@ public class ProbeMIDlet extends MIDlet implements CommandListener, Runnable {
             line("refusal test unclear: " + e.getMessage());
         } finally {
             tls.close();
+        }
+    }
+
+    /*
+     * Whether closing a socket from another thread ends a read that is waiting
+     * on it, which is how a stalled connection is given up.
+     */
+    private void release(String host) {
+        final MidpSocketTransport transport = new MidpSocketTransport();
+        try {
+            transport.open(host, 443);
+            final InputStream in = transport.openInputStream();
+            final String[] ended = new String[1];
+            Thread reader = new Thread() {
+                public void run() {
+                    String how;
+                    try {
+                        // The server says nothing until it is spoken to.
+                        how = "returned " + in.read();
+                    } catch (Throwable e) {
+                        how = "threw " + e;
+                    }
+                    synchronized (ended) {
+                        ended[0] = how;
+                        ended.notifyAll();
+                    }
+                }
+            };
+            reader.start();
+            Thread.sleep(3000);
+            synchronized (ended) {
+                if (ended[0] != null) {
+                    line("close test unclear: read " + ended[0] + " by itself");
+                    return;
+                }
+            }
+            long t = System.currentTimeMillis();
+            // On a thread of its own, in case closing is what waits.
+            new Thread() {
+                public void run() {
+                    transport.close();
+                }
+            }.start();
+            synchronized (ended) {
+                if (ended[0] == null) {
+                    ended.wait(8000);
+                }
+                if (ended[0] == null) {
+                    line("close test: read NOT released after 8 s");
+                } else {
+                    line("close test: released after " + since(t) + ", " + ended[0]);
+                }
+            }
+        } catch (Exception e) {
+            line("close test FAILED " + e);
+        } finally {
+            transport.close();
         }
     }
 

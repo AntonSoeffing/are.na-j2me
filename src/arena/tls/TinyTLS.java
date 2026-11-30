@@ -69,6 +69,17 @@ public final class TinyTLS {
 
     private final byte[] receiveBuffer = new byte[16408];
 
+    /* Plaintext bytes in one record we send. */
+    private static final int MAX_SEND = 4096;
+
+    private final byte[] sendBuffer = new byte[5 + 8 + MAX_SEND + 16];
+    private final byte[] nonce = new byte[12];
+    private final byte[] aad = new byte[13];
+    private final byte[] tag = new byte[16];
+
+    /* A key pair made ahead of time, or null. */
+    private byte[][] prepared;
+
     private boolean eof;
 
     /*
@@ -880,31 +891,42 @@ public final class TinyTLS {
      * ------------------------------------------------------------
      */
 
-    private void generateClientPrivateKey() {
+    /**
+     * Makes an X25519 key pair ahead of a connection, which saves its time then.
+     * A pair must be used for one connection only.
+     *
+     * @return the private and the public key
+     */
+    public static byte[][] newKeyPair(RandomSource random) {
+        byte[][] pair = new byte[2][32];
+        byte[] secret = pair[0];
 
-        random.nextBytes(clientPrivateKey, 0, 32);
+        random.nextBytes(secret, 0, 32);
 
         /*
          * Clamp.
          */
-        clientPrivateKey[0] =
-            (byte)
-            (clientPrivateKey[0] & 248);
+        secret[0] = (byte) (secret[0] & 248);
+        secret[31] = (byte) (secret[31] & 127);
+        secret[31] = (byte) (secret[31] | 64);
 
-        clientPrivateKey[31] =
-            (byte)
-            (clientPrivateKey[31] & 127);
+        new X25519().publicFromPrivate(pair[1], 0, secret, 0);
 
-        clientPrivateKey[31] =
-            (byte)
-            (clientPrivateKey[31] | 64);
+        return pair;
+    }
 
-        x25519.publicFromPrivate(
-            clientPublicKey,
-            0,
-            clientPrivateKey,
-            0
-        );
+    /** Has the next connect() use this pair from newKeyPair() instead of a new one. */
+    public void useKeyPair(byte[][] pair) {
+        prepared = pair;
+    }
+
+    private void generateClientPrivateKey() {
+
+        byte[][] pair = prepared != null ? prepared : newKeyPair(random);
+        prepared = null;
+
+        System.arraycopy(pair[0], 0, clientPrivateKey, 0, 32);
+        System.arraycopy(pair[1], 0, clientPublicKey, 0, 32);
     }
 
     private void generateSharedSecret()
@@ -1258,6 +1280,8 @@ public final class TinyTLS {
             16
         );
 
+        out.flush();
+
         /*
         * The server Finished calculation DOES include
         * our Finished handshake message.
@@ -1271,53 +1295,30 @@ public final class TinyTLS {
         log("Client Finished sent");
     }
 
+    /*
+     * Writes one record to the socket without flushing it. The record is built
+     * in a buffer that is used again, so a long upload allocates nothing for it.
+     */
     private void sendEncryptedRecord(
             int type,
             byte[] plain,
             int off,
             int len) throws IOException {
 
-        byte[] nonce = new byte[12];
-        byte[] aad = new byte[13];
+        /*
+        * Nonce: the fixed IV, then the sequence number.
+        */
+        System.arraycopy(clientWriteIV, 0, nonce, 0, 4);
+        TLSUtil.putLong(nonce, 4, clientSequence);
 
         /*
-        * Fixed IV.
+        * AAD: sequence number, type, version, plaintext length.
         */
-        System.arraycopy(
-            clientWriteIV,
-            0,
-            nonce,
-            0,
-            4
-        );
-
-        /*
-        * Explicit nonce = sequence number.
-        */
-        TLSUtil.putLong(
-            nonce,
-            4,
-            clientSequence
-        );
-
-        /*
-        * AAD begins with sequence number.
-        */
-        TLSUtil.putLong(
-            aad,
-            0,
-            clientSequence
-        );
-
-        aad[8] = (byte)type;
+        TLSUtil.putLong(aad, 0, clientSequence);
+        aad[8] = (byte) type;
         aad[9] = 3;
         aad[10] = 3;
-
-        TLSUtil.writeU16(
-            aad,
-            11,
-            len
-        );
+        TLSUtil.writeU16(aad, 11, len);
 
         /*
         * Record:
@@ -1327,82 +1328,27 @@ public final class TinyTLS {
         * ciphertext      len
         * tag            16
         */
-        byte[] record =
-            new byte[5 + 8 + len + 16];
-
-        int p = 0;
-
-        record[p++] = (byte)type;
-        record[p++] = 3;
-        record[p++] = 3;
-
-        TLSUtil.writeU16(
-            record,
-            p,
-            8 + len + 16
-        );
-
-        p += 2;
+        sendBuffer[0] = (byte) type;
+        sendBuffer[1] = 3;
+        sendBuffer[2] = 3;
+        TLSUtil.writeU16(sendBuffer, 3, 8 + len + 16);
+        TLSUtil.putLong(sendBuffer, 5, clientSequence);
 
         /*
-        * Explicit nonce on wire.
+        * Plaintext copied into the record, then encrypted in place.
         */
-        TLSUtil.putLong(
-            record,
-            p,
-            clientSequence
-        );
-
-        p += 8;
-
-        /*
-        * Plaintext copied into record then encrypted
-        * in place.
-        */
-        System.arraycopy(
-            plain,
-            off,
-            record,
-            p,
-            len
-        );
-
-        int cipherOff = p;
-
-        byte[] tag = new byte[16];
+        System.arraycopy(plain, off, sendBuffer, 13, len);
 
         clientGCM.encrypt(
-            nonce,
-            0,
-            aad,
-            0,
-            13,
-            record,
-            cipherOff,
-            len,
-            tag,
-            0
+            nonce, 0,
+            aad, 0, 13,
+            sendBuffer, 13, len,
+            tag, 0
         );
 
-        p += len;
+        System.arraycopy(tag, 0, sendBuffer, 13 + len, 16);
 
-        System.arraycopy(
-            tag,
-            0,
-            record,
-            p,
-            16
-        );
-
-        p += 16;
-
-        out.write(
-            record,
-            0,
-            p
-        );
-
-        out.flush();
+        out.write(sendBuffer, 0, 13 + len + 16);
 
         clientSequence++;
     }
@@ -1975,17 +1921,14 @@ public final class TinyTLS {
             int len) throws IOException {
 
         /*
-        * Keep records reasonably small.
-        *
-        * TLS permits much larger records, but for these
-        * old phones there is no reason for us to create
-        * huge temporary buffers.
+        * TLS permits larger records, but these need less
+        * memory. Nothing is flushed until flush().
         */
         while (len > 0) {
             int n = len;
 
-            if (n > 1024) {
-                n = 1024;
+            if (n > MAX_SEND) {
+                n = MAX_SEND;
             }
 
             sendEncryptedRecord(

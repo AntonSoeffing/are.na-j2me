@@ -32,6 +32,25 @@ public final class ChannelList {
         return channels[index];
     }
 
+    /** This list with a channel put first, in place of any with its id. */
+    public ChannelList with(Channel channel) {
+        int others = 0;
+        for (int i = 0; i < channels.length; i++) {
+            if (channels[i].id != channel.id) {
+                others++;
+            }
+        }
+        Channel[] all = new Channel[others + 1];
+        all[0] = channel;
+        int n = 1;
+        for (int i = 0; i < channels.length; i++) {
+            if (channels[i].id != channel.id) {
+                all[n++] = channels[i];
+            }
+        }
+        return new ChannelList(synced, all);
+    }
+
     /** Old, or dated in the future because the phone's clock has changed. */
     public boolean isStale(long now) {
         return now - synced >= MAX_AGE || synced > now;

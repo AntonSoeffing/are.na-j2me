@@ -32,7 +32,7 @@ src/arena/
   store/   Settings, ChannelCache, RecentChannels, Outbox (RMS + JSR-75 files), Entropy
   capture/ CameraCapture (MMAPI), VoiceCapture (MMAPI RecordControl), GalleryPicker (JSR-75)
   ui/      custom Canvas framework (screens, list, softkey bar, status/outbox badge, theme)
-  midlet/  ArenaMidlet (home) + ArenaPhoto / ArenaVoice / ArenaNote entry MIDlets
+  midlet/  ArenaMidlet (the only entry)
 desktop/   JavaSE harness: Transport over java.net.Socket for TLS/HTTP/JSON/API smoke tests
 build.ps1  javac (-source/-target 1.3, bootclasspath = cldcapi11, midpapi20, mmapi, jsr75, semc_ext_jp8) → preverify → jar → JAD → JadTool sign
 signing/   keystore + CA cert (gitignored), README on generating them with keytool
@@ -47,7 +47,7 @@ docs/      device-notes.md (probe results), install.md (cert + signed-JAD steps)
 5. Server check (moved up from M6, done 2026-11-30): the certificate must name the host, be in date, be signed by a pinned intermediate (GTS WR1-4, Amazon RSA 2048 M01-04; `tools/make-pins.sh`), and its key must have signed the ServerKeyExchange. The host-name check is essential, since those issuers sign certificates for anyone. No revocation check. A rotation toggle is not built.
 
 ## UX: built around the W910i's buttons
-- **Multiple MIDlets in one suite**: "Are.na", "Are.na Photo", "Are.na Voice" and "Are.na Note" share RMS. Each can be assigned to a standby shortcut or navigation direction, so you go from standby straight into a capture mode.
+- **One MIDlet in the suite** (changed 2026-11-30): with the four entries planned at first, the phone asked which one to start every time. A "start in camera/note" setting can give the shortcut back (see Later).
 - **Home (works with the slider closed)**: a D-pad cross. Center = camera, Up = note, Right = voice, Left = gallery, Down = browse channels. The header shows outbox status (`↑2 queued`, `✓ sent`).
 - **Global keys**: camera key = open viewfinder from anywhere, press again to shoot. Soft-L = primary action (Send/Done). Soft-R = back. End closes the app, so every capture is persisted as soon as it is taken. C = delete character or deselect. Volume ± = page up/down in lists, zoom in the viewfinder.
 - **Text**: native `TextBox` so the phone's T9 dictionary works (a Canvas can't provide it). Then the picker.
@@ -61,15 +61,16 @@ docs/      device-notes.md (probe results), install.md (cert + signed-JAD steps)
   - Slider open: **T9-style digit search**, like an old phonebook. `2` matches a/b/c at word starts, one keypress per letter, no multi-tap. `0` clears the search.
   - `#` = **send to the same channels as last time** immediately. That makes the fastest path 2 presses after capture.
   - Soft-L = Send: the item is enqueued and the app returns to home at once.
+  - **New channel** (added 2026-11-30): the row above the channels asks for a name and visibility (private first), creates the channel and returns with it marked. It needs a connection.
   - **Server fallback (Premium)**: if the local search finds nothing, the last row reads "Search Are.na for '…'". It calls `/v3/search?type=Channel&scope=my`, then `following`. Results can be selected like cached channels and are added to the cache and MRU, so they're instant next time. A text query is needed for this, so T9 digits get converted with a multi-tap TextBox.
 - **Outbox screen**: queued, uploading (with %) and failed items; retry or delete. Uploads never block the UI.
 - **Browse**: my channels (cached) → channel contents (`per=24`, paged on demand) → item view. Text shows plain-text markdown; images load only the small/thumb version.
 - **Search (Premium)**: a "Search my blocks" entry in Browse (`/v3/search?scope=my&type=Block`, sort `score_desc` or `created_at_desc`, `per=24`), with results opening in the same item view. From an item: "Connect to…" opens the channel picker and uses `POST /v3/connections` to re-file existing blocks.
 
 ## Data and sync
-- **Token setup**: a ~40-character token is painful to type on a keypad. Option A: put `arena-token.txt` on the phone over USB or Bluetooth; the app imports it via JSR-75 and offers to delete the file. Option B: TextBox entry. The token lives in RMS, mixed with a device key; true encryption without a secure element is limited, and the docs will say so.
+- **Token setup**: a ~40-character token is painful to type on a keypad, so the app imports `arena-token.txt`, put on the phone over USB or Bluetooth, via JSR-75 and offers to delete the file. Typing it in is not wanted (decided 2026-11-30). The token lives in RMS, mixed with a device key; true encryption without a secure element is limited, and the docs will say so.
 - **ChannelCache**: compact RMS records (id, slug, title, updated_at), a full refresh in the background if older than 24 h or on demand, and a streaming parse that keeps only the needed fields. Stretch goal: channels from the user's groups (`/v3/users/{id}/groups` → group contents).
-- **Outbox**: item metadata in RMS. Media bytes go to JSR-75 files in the app's private directory, with an RMS-chunk fallback. The state machine is `captured → presigned(url,key,expiry) → uploaded → created`. Each step is persisted so it survives exits, and a presign is reused within 1 h. One worker thread runs it with exponential backoff and flushes whenever network calls succeed.
+- **Outbox**: item metadata in RMS. Photo bytes go to RMS too (decided in M3: no file prompts, no leftover files); M4 gallery uploads stream the original file. The state machine is `captured → presigned(url,key,expiry) → uploaded → created`. Each step is persisted so it survives exits, and a presign is reused within 1 h. One worker thread runs it with exponential backoff and flushes whenever network calls succeed.
 
 ## Milestones
 - **M0 Toolchain + probes (PC/emulator)**
@@ -85,10 +86,14 @@ docs/      device-notes.md (probe results), install.md (cert + signed-JAD steps)
   - Run Probe on the W910i and record the results in `docs/device-notes.md`.
   - **Gate:** port 443 is reachable and the handshake time is measured.
 - **M2 Core**: Entropy, HttpClient, JsonReader/Writer, ArenaApi (`me`, channel listing), token import, Settings, ChannelCache sync, UI framework + home screen.
-- **M3 Capture MVP**: text + camera, channel picker (MRU, T9 search, `#` repeat), Outbox + Uploader (text block; presign → S3 PUT → block), the four entry MIDlets.
+- **M3 Capture MVP**: text + camera, channel picker (MRU, T9 search, `#` repeat, new channel), Outbox + Uploader (text block; presign → S3 PUT → block).
 - **M4**: voice capture (hold-to-record) and the gallery picker with streaming upload.
 - **M5**: browsing (channels → contents → item view, thumbnail loading, paging), the server-search fallback in the picker, "Search my blocks", and "Connect to…" for existing blocks.
 - **M6 Hardening**: memory and heap tuning, error and offline UI, battery (close sockets when idle), install docs.
+
+## Later (asked for 2026-11-30, not scheduled)
+- A settings screen, with photo size moved there and a choice of start screen (home, camera or note).
+- Dark mode. Colours are all in `ui/Theme`, except the black viewfinder in `app/CameraScreen`.
 
 ## Verification
 - **Desktop**: `desktop/` harness run with JDK 8 (token from an env var). It covers TLS handshakes to api.are.na and s3 with the modified TinyTLS, HTTP chunked and Content-Length parsing, JSON streaming over a recorded channel-list response, and an end-to-end text block plus a small JPEG upload to a test channel.

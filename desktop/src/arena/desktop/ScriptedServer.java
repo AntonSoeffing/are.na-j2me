@@ -23,6 +23,10 @@ final class ScriptedServer implements Dialer {
     final List<String> requests = new ArrayList<String>();
     int dials;
     int closed;
+    /* The last extra silence a link was told to allow. */
+    int allowed;
+    /* The host of each connection. */
+    final List<String> hosts = new ArrayList<String>();
     IOException refusal;
 
     /** The next connection answers with these, in order. */
@@ -33,6 +37,7 @@ final class ScriptedServer implements Dialer {
 
     public Link dial(String host, int port) throws IOException {
         dials++;
+        hosts.add(host);
         if (refusal != null) {
             throw refusal;
         }
@@ -73,7 +78,8 @@ final class ScriptedServer implements Dialer {
                         if (shut) {
                             throw new IOException("closed");
                         }
-                        requests.add(new String(sent.toByteArray(), "US-ASCII"));
+                        // One character per byte, so that bodies can be compared.
+                        requests.add(new String(sent.toByteArray(), "ISO-8859-1"));
                         sent.reset();
                         // Past the script the server has hung up: no more bytes.
                         reply = new ByteArrayInputStream(
@@ -83,6 +89,10 @@ final class ScriptedServer implements Dialer {
             }
 
             public void expectTraffic(boolean expected) {
+            }
+
+            public void allowDelay(int milliseconds) {
+                allowed = milliseconds;
             }
 
             public void close() {

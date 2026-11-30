@@ -1,6 +1,7 @@
 package arena.app;
 
 import arena.api.ArenaApi;
+import arena.api.Channel;
 import arena.api.User;
 import arena.net.Dialer;
 import arena.net.HttpClient;
@@ -8,10 +9,16 @@ import arena.net.HttpStatusException;
 import arena.store.Account;
 import arena.store.ChannelList;
 import arena.store.Entropy;
+import arena.store.Item;
+import arena.store.Outbox;
+import arena.store.Recents;
 import arena.store.Records;
+import arena.store.RmsBlobStore;
 import arena.store.SeedStore;
 import arena.store.TokenFile;
+import arena.sync.ChannelCreation;
 import arena.sync.ChannelSync;
+import arena.sync.Uploader;
 import arena.tls.CertificateCache;
 import arena.tls.ServerCheckException;
 import arena.ui.Ui;
@@ -26,10 +33,21 @@ public final class App implements Ui.KeyListener {
     public static final String ACCOUNT_STORE = "account";
     public static final String CHANNEL_STORE = "channels";
     public static final String CERTIFICATE_STORE = "certificates";
+    public static final String OUTBOX_STORE = "outbox";
+    public static final String PHOTO_STORE = "photos";
+    public static final String RECENT_STORE = "recent";
+    public static final String SETTINGS_STORE = "settings";
+    public static final String NOTE_STORE = "note";
+
+    /** The photo sizes on offer, width and height. */
+    private static final int[][] PHOTO_SIZES = {{640, 480}, {1280, 960}, {1600, 1200}};
+    private static final String HEX = "0123456789abcdef";
 
     private static final int RETRY_DELAY = 1000;
 
     public final Entropy entropy;
+    public final Outbox outbox;
+    public final Uploader uploader;
     private final CertificateCache certificates;
     private final Dialer dialer;
     private final String deviceKey;
@@ -40,6 +58,8 @@ public final class App implements Ui.KeyListener {
     private Refresh refresh;
     /* Why the last thing failed, until something succeeds. */
     private String problem;
+    private Recents recents = Recents.none();
+    private int photoSize;
 
     /**
      * @param certificates the cache the dialer's server check uses
@@ -50,6 +70,17 @@ public final class App implements Ui.KeyListener {
         this.certificates = certificates;
         this.dialer = dialer;
         this.deviceKey = deviceKey;
+        outbox = new Outbox(new RmsBlobStore(OUTBOX_STORE), new RmsBlobStore(PHOTO_STORE));
+        uploader = new Uploader(outbox, dialer, new Uploader.Source() {
+            public String token() {
+                return uploadToken();
+            }
+        }, RETRY_DELAY);
+        uploader.setListener(new Runnable() {
+            public void run() {
+                changed();
+            }
+        });
     }
 
     /** Whom to tell when something shown on screen may have changed. */
@@ -66,9 +97,22 @@ public final class App implements Ui.KeyListener {
             if (account != null) {
                 channels = ChannelList.decode(Records.read(CHANNEL_STORE));
             }
+            recents = Recents.decode(Records.read(RECENT_STORE));
+            byte[] settings = Records.read(SETTINGS_STORE);
+            if (settings != null && settings.length > 0 && settings[0] >= 0
+                    && settings[0] < PHOTO_SIZES.length) {
+                photoSize = settings[0];
+            }
+            outbox.load();
         } catch (Exception e) {
             problem = "Storage error: " + e;
         }
+    }
+
+    /** Starts whatever is waiting to be done on the network. */
+    public void startWork() {
+        refreshIfStale();
+        sendQueued();
     }
 
     /** Refreshes the channel list if there is none or it is old. */
@@ -121,6 +165,198 @@ public final class App implements Ui.KeyListener {
         return channels;
     }
 
+    public synchronized Recents recents() {
+        return recents;
+    }
+
+    /** Keeps a note as a draft in the outbox. */
+    public Item addNote(String text) throws IOException {
+        return outbox.add(newMark(), System.currentTimeMillis(), text, null);
+    }
+
+    /** Keeps a photo as a draft in the outbox. */
+    public Item addPhoto(byte[] jpeg) throws IOException {
+        return outbox.add(newMark(), System.currentTimeMillis(), "", jpeg);
+    }
+
+    /** Puts an item in line for these channels and starts sending. */
+    public void send(Item item, long[] channelIds) throws IOException {
+        outbox.queue(item, channelIds);
+        synchronized (this) {
+            recents = recents.after(channelIds);
+            try {
+                Records.write(RECENT_STORE, recents.encode());
+            } catch (Exception ignored) {
+                // The item is safe; only the shortcut is lost.
+            }
+        }
+        uploader.kick();
+        changed();
+    }
+
+    public void delete(Item item) {
+        try {
+            outbox.remove(item);
+        } catch (IOException e) {
+            report(e.getMessage());
+        }
+        changed();
+    }
+
+    public ChannelCreation newChannel(String title, int visibility) {
+        return new ChannelCreation(title, visibility, newMark());
+    }
+
+    /** A connection for one try at making a channel; abort() cancels it. */
+    public HttpClient newApiClient() {
+        return new HttpClient(ArenaApi.HOST, dialer, RETRY_DELAY);
+    }
+
+    /**
+     * Makes the channel, waiting for the server. The result is added to the
+     * stored list and counts as recently used.
+     *
+     * @throws IOException with a message for the user
+     */
+    public Channel create(ChannelCreation creation, HttpClient http) throws IOException {
+        Account owner = account();
+        // The token is only sent once the random numbers behind TLS are sound.
+        if (owner == null || !entropy.isReady()) {
+            throw new IOException("Not set up yet");
+        }
+        Channel made;
+        try {
+            made = creation.run(http, owner.token, owner.userId);
+        } catch (Throwable e) {
+            throw new IOException(describe(e));
+        } finally {
+            http.close();
+            saveCertificates();
+        }
+        // A fetch under way may have passed the new channel by, so it starts again.
+        boolean fetching = isRefreshing();
+        if (fetching) {
+            stopRefresh();
+        }
+        synchronized (this) {
+            if (account == null || !account.token.equals(owner.token)) {
+                throw new IOException("The account has changed");
+            }
+            if (channels != null) {
+                channels = channels.with(made);
+                recents = recents.touched(made.id);
+                try {
+                    Records.write(CHANNEL_STORE, channels.encode());
+                    Records.write(RECENT_STORE, recents.encode());
+                } catch (Exception e) {
+                    // The channel exists; the next fetch brings it back.
+                    problem = "Could not store the channel list";
+                }
+            }
+        }
+        if (fetching) {
+            refresh();
+        }
+        changed();
+        // The network works, so this is a good time.
+        sendQueued();
+        return made;
+    }
+
+    /** The unfinished note from last time; empty if there is none. */
+    public String noteDraft() {
+        try {
+            byte[] stored = Records.read(NOTE_STORE);
+            return stored == null ? "" : new String(stored, "UTF-8");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    public void keepNoteDraft(String text) {
+        try {
+            if (text.length() == 0) {
+                Records.delete(NOTE_STORE);
+            } else {
+                Records.write(NOTE_STORE, text.getBytes("UTF-8"));
+            }
+        } catch (Exception e) {
+            report("Could not keep the note");
+        }
+    }
+
+    public synchronized int photoWidth() {
+        return PHOTO_SIZES[photoSize][0];
+    }
+
+    public synchronized int photoHeight() {
+        return PHOTO_SIZES[photoSize][1];
+    }
+
+    public synchronized void nextPhotoSize() {
+        photoSize = (photoSize + 1) % PHOTO_SIZES.length;
+        try {
+            Records.write(SETTINGS_STORE, new byte[] {(byte) photoSize});
+        } catch (Exception e) {
+            problem = "Could not save the setting";
+        }
+    }
+
+    /** A few words about sending, for a title bar, or null if there is nothing. */
+    public String sendBadge() {
+        if (uploader.sending() != null) {
+            int percent = uploader.percent();
+            return percent < 0 ? "sending" : "sending " + percent + "%";
+        }
+        int queued = outbox.count(Item.QUEUED);
+        if (queued > 0) {
+            return queued + " queued";
+        }
+        int failed = outbox.count(Item.FAILED);
+        if (failed > 0) {
+            return failed + " failed";
+        }
+        return uploader.sentCount() > 0 ? "sent" : null;
+    }
+
+    /** One line about the outbox. */
+    public String sendStatus() {
+        Item current = uploader.sending();
+        if (current != null) {
+            int percent = uploader.percent();
+            return percent < 0 ? "Sending..." : "Uploading " + percent + "%";
+        }
+        int queued = outbox.count(Item.QUEUED);
+        int failed = outbox.count(Item.FAILED);
+        int drafts = outbox.count(Item.DRAFT);
+        if (queued > 0) {
+            if (!entropy.isReady()) {
+                return "Press more keys to send";
+            }
+            if (account() == null) {
+                return "No token, so nothing is sent";
+            }
+            String why = uploader.problem();
+            if (why == null) {
+                return queued + " waiting to be sent";
+            }
+            int seconds = uploader.retryIn();
+            return seconds > 0 ? why + ". Again in " + seconds + " s." : why;
+        }
+        StringBuffer s = new StringBuffer();
+        if (failed > 0) {
+            s.append(failed).append(" failed");
+        }
+        if (drafts > 0) {
+            s.append(s.length() > 0 ? ", " : "").append(drafts)
+                    .append(drafts == 1 ? " draft" : " drafts");
+        }
+        if (s.length() == 0 && uploader.sentCount() > 0) {
+            s.append(uploader.sentCount()).append(" sent");
+        }
+        return s.toString();
+    }
+
     /** One line about the channel list: progress, trouble or age. */
     public synchronized String status() {
         if (refresh != null) {
@@ -156,6 +392,7 @@ public final class App implements Ui.KeyListener {
             throw new IOException(TokenFile.NAME + " does not hold a token");
         }
         stopRefresh();
+        uploader.stop();
         synchronized (this) {
             try {
                 Records.delete(CHANNEL_STORE);
@@ -168,6 +405,7 @@ public final class App implements Ui.KeyListener {
                 throw new IOException("Could not store the token: " + e);
             }
         }
+        sendQueued();
         changed();
         return file.url;
     }
@@ -175,6 +413,7 @@ public final class App implements Ui.KeyListener {
     /** Removes the token and everything fetched with it. */
     public void forget() {
         stopRefresh();
+        uploader.stop();
         synchronized (this) {
             account = null;
             channels = null;
@@ -196,15 +435,37 @@ public final class App implements Ui.KeyListener {
         if (!ready && entropy.isReady()) {
             // The app can be closed without warning, so keep this at once.
             saveSeed();
-            refreshIfStale();
+            startWork();
         }
     }
 
     /** Saves what should outlive this run. */
     public void shutdown() {
         stopRefresh();
+        uploader.stop();
         saveSeed();
         saveCertificates();
+    }
+
+    private synchronized String uploadToken() {
+        return account != null && entropy.isReady() ? account.token : null;
+    }
+
+    private void sendQueued() {
+        if (outbox.count(Item.QUEUED) > 0) {
+            uploader.kick();
+        }
+    }
+
+    /* Random, to be stored with a block and found again. */
+    private String newMark() {
+        byte[] bytes = new byte[12];
+        entropy.nextBytes(bytes, 0, bytes.length);
+        StringBuffer mark = new StringBuffer();
+        for (int i = 0; i < bytes.length; i++) {
+            mark.append(HEX.charAt((bytes[i] >> 4) & 15)).append(HEX.charAt(bytes[i] & 15));
+        }
+        return mark.toString();
     }
 
     private void saveSeed() {
@@ -361,6 +622,10 @@ public final class App implements Ui.KeyListener {
             }
             saveCertificates();
             changed();
+            if (failure == null) {
+                // The network works, so this is a good time.
+                sendQueued();
+            }
         }
     }
 }

@@ -82,3 +82,24 @@ There is no separate Back key. Activity menu key not recorded.
 - Key presses counted to 32/32, and the app still showed 32/32 ready after a restart, so the saved seed persists on the phone.
 - Warm-up: 2212 ms, then 15327 ms.
 - New connections can fail or stall on EDGE, so uploads need retries. The second request on the api.are.na session was slow in both runs (cause unknown).
+
+## Closing a blocked socket (probe 0.4.0, 2026-11-30, EDGE, from photos)
+- Closing the socket and its streams from another thread released a blocked read after 40 ms: it threw `java.io.InterruptedIOException: Stream closed`. The stall guard and Stop can rely on this.
+
+| Host | key / tcp / tls (of which check) | GETs |
+|---|---|---|
+| api.are.na | 589 / 6549 / 3404 (810) | 677, 472 |
+| s3.amazonaws.com | 551 / 544 / 2522 (825) | 226 |
+| images.are.na | 748 / 351 / 2308 (832) | 516 |
+
+- Warm-up 14642 ms. Refusal test passed.
+
+## Capture (Are.na 0.2.0, 2026-11-30, EDGE, reported by the user and from photos)
+- Camera works. Shooting takes about 5 s and uploading about 10 s; 15-20 s in total.
+- Every permission prompt seen offers "yes and never ask again".
+- End while typing a note: the text is offered again at the next start.
+- A queued item is sent after exit and reopening.
+- A suite with several MIDlets: the phone shows a list to choose from at every start.
+- While data is in use the phone draws a globe icon over the top right of a full-screen canvas, about 25 x 21 px.
+- The medium font is wider than the emulator's: "Channels" is about 78 px.
+- Not tried: photo sizes above 640x480.

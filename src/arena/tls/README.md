@@ -9,6 +9,8 @@ Changes made here:
 - Sockets go through `Transport`, randomness through `RandomSource`; upstream's time-seeded `java.util.Random` is removed.
 - Reports a server alert received in place of ChangeCipherSpec.
 - `GCM` multiplies by H with a 4-bit table instead of bit by bit.
+- Sent records are up to 4 KB, built in one reused buffer; the socket is flushed only by `flush()`.
+- A key pair can be made ahead of a connection (`newKeyPair`, `useKeyPair`).
 - `TLSTest` is not included.
 
 TLS 1.2 and X25519 only.

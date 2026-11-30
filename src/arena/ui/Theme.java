@@ -14,6 +14,11 @@ public final class Theme {
     public static final int PRIVATE = 0xb60202;
 
     public static final int MARGIN = 6;
+    /*
+     * Width at the right of the title bar left empty: the W910i draws its
+     * network icon there, over a full-screen canvas.
+     */
+    public static final int CORNER = 30;
 
     public static final Font SMALL =
             Font.getFont(Font.FACE_PROPORTIONAL, Font.STYLE_PLAIN, Font.SIZE_SMALL);

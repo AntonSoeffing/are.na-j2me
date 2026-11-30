@@ -9,4 +9,6 @@ public final class ChannelPage {
     public boolean hasMore;
     /** Channels in all pages together. */
     public int total;
+    /** The channel with the mark searched for, if it is on this page. */
+    Channel marked;
 }

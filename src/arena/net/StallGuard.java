@@ -52,6 +52,11 @@ public final class StallGuard implements Transport {
         watching = on;
     }
 
+    /** Counts the silence from this much later, until something moves. */
+    public void grace(int milliseconds) {
+        lastTraffic = System.currentTimeMillis() + milliseconds;
+    }
+
     public InputStream openInputStream() throws IOException {
         final InputStream in = inner.openInputStream();
         return new InputStream() {
