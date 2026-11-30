@@ -10,6 +10,8 @@ import javax.microedition.io.SocketConnection;
 /** Transport over a MIDP socket. Port 443 needs a signed MIDlet suite. */
 public final class MidpSocketTransport implements Transport {
     private SocketConnection socket;
+    private InputStream in;
+    private OutputStream out;
 
     public void open(String host, int port) throws IOException {
         socket = (SocketConnection) Connector.open(
@@ -17,20 +19,43 @@ public final class MidpSocketTransport implements Transport {
     }
 
     public InputStream openInputStream() throws IOException {
-        return socket.openInputStream();
+        in = socket.openInputStream();
+        return in;
     }
 
     public OutputStream openOutputStream() throws IOException {
-        return socket.openOutputStream();
+        out = socket.openOutputStream();
+        return out;
     }
 
+    /*
+     * The streams are closed too: in MIDP a connection stays open as long as
+     * any of its streams is, and a blocked read would not be released.
+     */
     public void close() {
+        InputStream i = in;
+        OutputStream o = out;
+        SocketConnection s = socket;
+        in = null;
+        out = null;
+        socket = null;
         try {
-            if (socket != null) {
-                socket.close();
+            if (i != null) {
+                i.close();
             }
         } catch (IOException ignored) {
         }
-        socket = null;
+        try {
+            if (o != null) {
+                o.close();
+            }
+        } catch (IOException ignored) {
+        }
+        try {
+            if (s != null) {
+                s.close();
+            }
+        } catch (IOException ignored) {
+        }
     }
 }

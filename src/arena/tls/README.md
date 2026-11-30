@@ -18,5 +18,9 @@ TLS 1.2 and X25519 only.
 is signed by an issuer in `Pins` (Google Trust Services WR1-WR4, Amazon RSA 2048
 M01-M04), and signed this handshake. Revocation is not checked.
 
+With a `CertificateCache`, the issuer's signature on a certificate is verified once and
+its fingerprint (certificate and issuer key) remembered. Host name, dates, issuer name
+and the handshake signature are still checked on every connection.
+
 If a server moves to another issuer, connections fail with "Certificate issuer is not
 trusted". Update the list in `tools/make-pins.sh`, run it and rebuild.

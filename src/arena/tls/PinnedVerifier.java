@@ -6,6 +6,9 @@ import java.io.IOException;
  * Accepts a server if its certificate names the host, is within its validity
  * dates, is signed by one of a fixed set of issuers, and its key signed this
  * handshake. Revocation is not checked.
+ *
+ * With a VerifiedCache, the issuer's signature on a certificate is checked once
+ * and remembered. Everything else is checked on every connection.
  */
 public final class PinnedVerifier implements ServerVerifier {
     /* Allows for a phone clock that is slightly behind. */
@@ -13,14 +16,26 @@ public final class PinnedVerifier implements ServerVerifier {
     private static final int MIN_KEY_BYTES = 256;
 
     private final String[][] pins;
+    private final VerifiedCache cache;
 
     public PinnedVerifier() {
-        this(Pins.ALL);
+        this(Pins.ALL, null);
     }
 
     /** @param pins entries of {name, subject, modulus, exponent}, the last three in hex */
     public PinnedVerifier(String[][] pins) {
+        this(pins, null);
+    }
+
+    /** A verifier for the built-in issuers that remembers what it has checked. */
+    public PinnedVerifier(VerifiedCache cache) {
+        this(Pins.ALL, cache);
+    }
+
+    /** @param cache may be null */
+    public PinnedVerifier(String[][] pins, VerifiedCache cache) {
         this.pins = pins;
+        this.cache = cache;
     }
 
     public void verify(String host, byte[] certificate, byte[] signed, byte[] signature)
@@ -50,8 +65,20 @@ public final class PinnedVerifier implements ServerVerifier {
         for (int i = 0; i < pins.length; i++) {
             if (leaf.issuedBy(hex(pins[i][1]))) {
                 known = true;
-                if (RsaVerify.sha256(hex(pins[i][2]), hex(pins[i][3]), leaf.signature,
+                byte[] modulus = hex(pins[i][2]);
+                byte[] exponent = hex(pins[i][3]);
+                byte[] fingerprint = null;
+                if (cache != null) {
+                    fingerprint = fingerprint(leaf.der, modulus, exponent);
+                    if (cache.contains(fingerprint)) {
+                        return;
+                    }
+                }
+                if (RsaVerify.sha256(modulus, exponent, leaf.signature,
                         leaf.der, leaf.signedOffset, leaf.signedLength)) {
+                    if (cache != null) {
+                        cache.add(fingerprint);
+                    }
                     return;
                 }
             }
@@ -59,6 +86,20 @@ public final class PinnedVerifier implements ServerVerifier {
         throw new ServerCheckException(known
                 ? "Certificate signature is wrong"
                 : "Certificate issuer is not trusted");
+    }
+
+    /*
+     * Covers the issuer's key as well as the certificate, so an entry stops
+     * counting if that issuer is no longer trusted.
+     */
+    private static byte[] fingerprint(byte[] certificate, byte[] modulus, byte[] exponent) {
+        SHA256 sha = new SHA256();
+        sha.update(certificate, 0, certificate.length);
+        sha.update(modulus, 0, modulus.length);
+        sha.update(exponent, 0, exponent.length);
+        byte[] digest = new byte[32];
+        sha.digest(digest, 0);
+        return digest;
     }
 
     private static byte[] hex(String s) {

@@ -1,11 +1,13 @@
 package arena.desktop;
 
+import arena.tls.CertificateCache;
 import arena.tls.PinnedVerifier;
 import arena.tls.RandomSource;
 import arena.tls.RsaVerify;
 import arena.tls.ServerCheckException;
 import arena.tls.TinyTLS;
 import arena.tls.Transport;
+import arena.tls.VerifiedCache;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -140,6 +142,8 @@ public final class ServerCheckTest {
         server.omitCertificate = true;
         failsBeforeKeys(pins, host, server, "Unexpected ServerKeyExchange");
 
+        cached(pins, host, good, expired, forged);
+
         // Damaged certificates must never crash the parser, and may only pass if
         // the signed part is untouched (damage to the unsigned wrapper around
         // it, in fields we do not read, changes nothing).
@@ -174,6 +178,101 @@ public final class ServerCheckTest {
                 checks++;
             }
         }
+    }
+
+    /**
+     * A remembered certificate skips the issuer's signature and nothing else.
+     */
+    private static void cached(String[][] pins, String host, Identity good, Identity expired,
+            Identity forged) throws Exception {
+        RecordingCache cache = new RecordingCache();
+        PinnedVerifier verifier = new PinnedVerifier(pins, cache);
+
+        accepted(verifier, host, new FakeServer(good));
+        check(cache.hits == 0 && cache.adds == 1, "first use is checked and remembered");
+        accepted(verifier, host, new FakeServer(good));
+        check(cache.hits == 1 && cache.adds == 1, "second use comes from the cache");
+
+        rejected(verifier, "s3.amazonaws.com", new FakeServer(good), "not for");
+        FakeServer server = new FakeServer(good);
+        server.signingKey = forged.key;
+        rejected(verifier, host, server, "did not sign");
+        server = new FakeServer(good);
+        server.replayOldRandom = true;
+        rejected(verifier, host, server, "did not sign");
+
+        rejected(verifier, host, new FakeServer(forged), "signature is wrong");
+        rejected(verifier, host, new FakeServer(forged), "signature is wrong");
+        check(cache.adds == 1, "a refused signature is not remembered");
+
+        // The same names but another key, or no issuer at all: the entry is void.
+        String[][] replaced = {pin("impostor")};
+        rejected(new PinnedVerifier(replaced, cache), host, new FakeServer(good), "signature is wrong");
+        rejected(new PinnedVerifier(new String[0][], cache), host, new FakeServer(good), "not trusted");
+
+        // An entry for an expired certificate does not let it back in.
+        cache.everything = true;
+        rejected(verifier, host, new FakeServer(expired), "date");
+        cache.everything = false;
+
+        // Stored and restored, the entry still counts.
+        CertificateCache copy = new CertificateCache();
+        check(cache.inner.isChanged(), "a new entry marks the cache changed");
+        copy.restore(cache.inner.save());
+        check(!cache.inner.isChanged(), "saving clears the mark");
+        RecordingCache restored = new RecordingCache();
+        restored.inner = copy;
+        accepted(new PinnedVerifier(pins, restored), host, new FakeServer(good));
+        check(restored.hits == 1 && restored.adds == 0, "entry survives storage");
+
+        // Only the most recently used are kept.
+        CertificateCache small = new CertificateCache();
+        for (int i = 0; i < 8; i++) {
+            small.add(filled(i));
+        }
+        check(small.contains(filled(0)), "oldest entry still there");
+        small.add(filled(8));
+        check(small.contains(filled(0)) && !small.contains(filled(1)) && small.contains(filled(8)),
+                "least recently used entry is dropped");
+        byte[] saved = small.save();
+        for (byte[] bad : new byte[][] {null, {}, {2}, Arrays.copyOf(saved, saved.length - 1),
+                Arrays.copyOf(saved, saved.length + 32 * 2)}) {
+            small.restore(bad);
+            check(!small.contains(filled(8)), "damaged cache is empty");
+        }
+    }
+
+    private static byte[] filled(int value) {
+        byte[] b = new byte[32];
+        Arrays.fill(b, (byte) value);
+        return b;
+    }
+
+    private static final class RecordingCache implements VerifiedCache {
+        CertificateCache inner = new CertificateCache();
+        boolean everything;
+        int hits;
+        int adds;
+
+        public boolean contains(byte[] fingerprint) {
+            boolean found = everything || inner.contains(fingerprint);
+            if (found) {
+                hits++;
+            }
+            return found;
+        }
+
+        public void add(byte[] fingerprint) {
+            adds++;
+            inner.add(fingerprint);
+        }
+    }
+
+    private static void accepted(PinnedVerifier verifier, String host, FakeServer server) {
+        IOException result = connect(verifier, host, server);
+        check(!(result instanceof ServerCheckException)
+                && "Unexpected EOF".equals(result.getMessage())
+                && server.sentMoreThanHello(), "accepts " + host + ", got " + result);
     }
 
     private static void accepted(String[][] pins, String host, FakeServer server) {

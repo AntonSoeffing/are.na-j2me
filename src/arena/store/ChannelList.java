@@ -1,0 +1,94 @@
+package arena.store;
+
+import arena.api.Channel;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+
+/** The cached channel list and when it was fetched. Never changes once made. */
+public final class ChannelList {
+    /** The list is refreshed at start-up once it is this old. */
+    public static final long MAX_AGE = 24L * 60 * 60 * 1000;
+
+    private static final int VERSION = 1;
+    private static final int MAX_TEXT = 200;
+
+    /** When the list was fetched, in System.currentTimeMillis() time. */
+    public final long synced;
+    private final Channel[] channels;
+
+    public ChannelList(long synced, Channel[] channels) {
+        this.synced = synced;
+        this.channels = channels;
+    }
+
+    public int size() {
+        return channels.length;
+    }
+
+    public Channel get(int index) {
+        return channels[index];
+    }
+
+    /** Old, or dated in the future because the phone's clock has changed. */
+    public boolean isStale(long now) {
+        return now - synced >= MAX_AGE || synced > now;
+    }
+
+    public byte[] encode() throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeByte(VERSION);
+        out.writeLong(synced);
+        out.writeInt(channels.length);
+        for (int i = 0; i < channels.length; i++) {
+            Channel c = channels[i];
+            out.writeLong(c.id);
+            out.writeUTF(limit(c.title));
+            out.writeUTF(limit(c.slug));
+            out.writeByte(c.visibility);
+            out.writeInt(c.contents);
+            out.writeLong(c.updated);
+        }
+        out.close();
+        return bytes.toByteArray();
+    }
+
+    /** The list from encode(), or null if there is none or it is unreadable. */
+    public static ChannelList decode(byte[] data) {
+        if (data == null) {
+            return null;
+        }
+        try {
+            DataInputStream in = new DataInputStream(new ByteArrayInputStream(data));
+            if (in.readByte() != VERSION) {
+                return null;
+            }
+            long synced = in.readLong();
+            int count = in.readInt();
+            // No entry is shorter than 25 bytes.
+            if (count < 0 || count > data.length / 25) {
+                return null;
+            }
+            Channel[] channels = new Channel[count];
+            for (int i = 0; i < count; i++) {
+                long id = in.readLong();
+                String title = in.readUTF();
+                String slug = in.readUTF();
+                int visibility = in.readByte();
+                int contents = in.readInt();
+                long updated = in.readLong();
+                channels[i] = new Channel(id, title, slug, visibility, contents, updated);
+            }
+            return new ChannelList(synced, channels);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private static String limit(String s) {
+        return s.length() <= MAX_TEXT ? s : s.substring(0, MAX_TEXT);
+    }
+}

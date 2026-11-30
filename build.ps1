@@ -1,20 +1,52 @@
 # Builds a MIDlet suite: javac (JDK 8) -> preverify -> jar -> JAD -> sign.
-#   .\build.ps1              build and sign the probe
-#   .\build.ps1 -NoSign      build without signing
-param([switch]$NoSign)
+#   .\build.ps1                    build and sign the app (dist\Arena.jad)
+#   .\build.ps1 -Target probe      the device probe
+#   .\build.ps1 -Target emutest    the emulator checks (see tools\emulator-test.ps1)
+#   .\build.ps1 -NoSign            build without signing
+param(
+    [ValidateSet('app', 'probe', 'emutest')][string]$Target = 'app',
+    [switch]$NoSign
+)
 
 $ErrorActionPreference = 'Stop'
-$root    = $PSScriptRoot
-$jdk     = 'C:\Program Files (x86)\Eclipse Adoptium\jdk-8.0.462.8-hotspot\bin'
-$wtk     = 'C:\SonyEricsson\JavaME_SDK_CLDC\WTK2'
-$name    = 'ArenaProbe'
-$srcDirs = 'probe\src', 'src\arena\tls', 'src\arena\store', 'src\arena\net' |
-    ForEach-Object { Join-Path $root $_ }
-$build   = Join-Path $root 'build\probe'
-$dist    = Join-Path $root 'dist'
-$jar     = Join-Path $dist "$name.jar"
-$jad     = Join-Path $dist "$name.jad"
-$boot    = ('cldcapi11', 'midpapi20' | ForEach-Object { "$wtk\lib\$_.jar" }) -join ';'
+$root = $PSScriptRoot
+$jdk  = 'C:\Program Files (x86)\Eclipse Adoptium\jdk-8.0.462.8-hotspot\bin'
+$wtk  = 'C:\SonyEricsson\JavaME_SDK_CLDC\WTK2'
+
+$socket = 'javax.microedition.io.Connector.socket'
+$files  = 'javax.microedition.io.Connector.file.read, javax.microedition.io.Connector.file.write'
+# Raise Version for every update that goes onto the phone.
+$targets = @{
+    app = @{
+        File = 'Arena'; Name = 'Are.na'; Version = '0.1.0'
+        Class = 'arena.midlet.ArenaMidlet'
+        Sources = @('src')
+        Libraries = 'cldcapi11', 'midpapi20', 'jsr75'
+        Permissions = "$socket, $files"
+    }
+    probe = @{
+        File = 'ArenaProbe'; Name = 'Arena Probe'; Version = '0.3.0'
+        Class = 'arena.probe.ProbeMIDlet'
+        Sources = 'probe\src', 'src\arena\tls', 'src\arena\store\Entropy.java',
+            'src\arena\store\SeedStore.java', 'src\arena\net\MidpSocketTransport.java'
+        Libraries = 'cldcapi11', 'midpapi20'
+        Permissions = $socket
+    }
+    emutest = @{
+        File = 'ArenaEmuTest'; Name = 'Arena Emulator Test'; Version = '1.0.0'
+        Class = 'arena.emutest.EmuTestMIDlet'
+        Sources = 'src', 'emutest\src'
+        Libraries = 'cldcapi11', 'midpapi20', 'jsr75'
+        Permissions = "$socket, $files"
+    }
+}
+$t = $targets[$Target]
+
+$build = Join-Path $root "build\$Target"
+$dist  = Join-Path $root 'dist'
+$jar   = Join-Path $dist "$($t.File).jar"
+$jad   = Join-Path $dist "$($t.File).jad"
+$boot  = ($t.Libraries | ForEach-Object { "$wtk\lib\$_.jar" }) -join ';'
 
 function Invoke-Tool([string]$exe, [string[]]$arguments) {
     & $exe @arguments
@@ -24,27 +56,37 @@ function Invoke-Tool([string]$exe, [string[]]$arguments) {
 if (Test-Path $build) { Remove-Item -Recurse -Force $build }
 New-Item -ItemType Directory -Force "$build\classes", "$build\verified", $dist | Out-Null
 
-$sources = @(Get-ChildItem $srcDirs -Recurse -Filter *.java | ForEach-Object FullName)
+$sources = @($t.Sources | ForEach-Object { Get-ChildItem (Join-Path $root $_) -Recurse -Filter *.java } |
+    ForEach-Object FullName)
 Invoke-Tool "$jdk\javac.exe" (@('-nowarn', '-Xlint:-options', '-source', '1.3', '-target', '1.3',
-    '-bootclasspath', $boot, '-d', "$build\classes") + $sources)
+    '-encoding', 'UTF-8', '-bootclasspath', $boot, '-d', "$build\classes") + $sources)
 Invoke-Tool "$wtk\bin\preverify.exe" @('-classpath', $boot, '-d', "$build\verified", "$build\classes")
 
 # Attributes present in both the manifest and the JAD must match for a signed suite.
 $attributes = @(
-    'MIDlet-Name: Arena Probe'
-    'MIDlet-Version: 0.3.0'
+    "MIDlet-Name: $($t.Name)"
+    "MIDlet-Version: $($t.Version)"
     'MIDlet-Vendor: Arena J2ME'
-    'MIDlet-1: Arena Probe, , arena.probe.ProbeMIDlet'
+    "MIDlet-1: $($t.Name), , $($t.Class)"
     'MicroEdition-Configuration: CLDC-1.1'
     'MicroEdition-Profile: MIDP-2.0'
-    'MIDlet-Permissions: javax.microedition.io.Connector.socket'
+    "MIDlet-Permissions: $($t.Permissions)"
 )
 $manifest = "$build\manifest.mf"
-[IO.File]::WriteAllText($manifest, (($attributes -join "`n") + "`n"))
+# Manifest lines are limited to 72 bytes; the rest goes on lines starting with a space.
+$wrapped = $attributes | ForEach-Object {
+    $line = $_
+    while ($line.Length -gt 70) {
+        $line.Substring(0, 70)
+        $line = ' ' + $line.Substring(70)
+    }
+    $line
+}
+[IO.File]::WriteAllText($manifest, (($wrapped -join "`n") + "`n"))
 if (Test-Path $jar) { Remove-Item $jar }
 Invoke-Tool "$jdk\jar.exe" @('cfm', $jar, $manifest, '-C', "$build\verified", '.')
 
-$jadLines = $attributes + "MIDlet-Jar-URL: $name.jar" + "MIDlet-Jar-Size: $((Get-Item $jar).Length)"
+$jadLines = $attributes + "MIDlet-Jar-URL: $($t.File).jar" + "MIDlet-Jar-Size: $((Get-Item $jar).Length)"
 [IO.File]::WriteAllText($jad, (($jadLines -join "`r`n") + "`r`n"))
 
 if (-not $NoSign) {

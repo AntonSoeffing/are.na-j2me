@@ -1,7 +1,8 @@
-# Compiles the shared TLS code for the PC and runs the checks.
+# Compiles the phone code that needs no MIDP for the PC and runs the checks.
 #   .\desktop\test.ps1            offline checks, then live TLS to Are.na and S3
 #   .\desktop\test.ps1 -Offline   offline checks only
-param([switch]$Offline)
+#   .\desktop\test.ps1 -Account   also read the channel list of the account in arena-token.txt
+param([switch]$Offline, [switch]$Account)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -11,20 +12,29 @@ $out  = Join-Path $root 'build\desktop'
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 New-Item -ItemType Directory -Force $out | Out-Null
 
-# MIDP-only code (arena.net, SeedStore) is left out.
-$dirs = "$root\src\arena\tls", "$PSScriptRoot\src"
-$sources = @(Get-ChildItem $dirs -Recurse -Filter *.java | ForEach-Object FullName)
-$sources += "$root\src\arena\store\Entropy.java"
-& "$jdk\javac.exe" -nowarn -d $out @sources
+# Left out: arena.app, arena.ui, arena.midlet and the classes that use MIDP or JSR-75.
+$dirs = "$root\src\arena\tls", "$root\src\arena\net", "$root\src\arena\json",
+    "$root\src\arena\api", "$root\src\arena\sync", "$PSScriptRoot\src"
+$sources = @(Get-ChildItem $dirs -Recurse -Filter *.java |
+    Where-Object Name -ne 'MidpSocketTransport.java' | ForEach-Object FullName)
+$sources += 'Entropy', 'ChannelList', 'Account' | ForEach-Object { "$root\src\arena\store\$_.java" }
+& "$jdk\javac.exe" -nowarn -encoding UTF-8 -d $out @sources
 if ($LASTEXITCODE -ne 0) { throw 'javac failed' }
 
-& "$jdk\java.exe" -cp $out arena.desktop.CryptoCheck
-if ($LASTEXITCODE -ne 0) { throw 'crypto checks failed' }
+function Invoke-Check([string]$what, [string[]]$arguments) {
+    & "$jdk\java.exe" -cp $out @arguments
+    if ($LASTEXITCODE -ne 0) { throw "$what failed" }
+}
+
+Invoke-Check 'crypto checks' 'arena.desktop.CryptoCheck'
 $pki = Join-Path $out 'testpki'
 New-Item -ItemType Directory -Force $pki | Out-Null
-& "$jdk\java.exe" -cp $out arena.desktop.ServerCheckTest $pki
-if ($LASTEXITCODE -ne 0) { throw 'server check tests failed' }
+Invoke-Check 'server check tests' 'arena.desktop.ServerCheckTest', $pki
+Invoke-Check 'network tests' 'arena.desktop.NetTest'
+Invoke-Check 'data tests' 'arena.desktop.DataTest'
 if (-not $Offline) {
-    & "$jdk\java.exe" -cp $out arena.desktop.TlsSmoke
-    if ($LASTEXITCODE -ne 0) { throw 'TLS smoke test failed' }
+    Invoke-Check 'TLS smoke test' 'arena.desktop.TlsSmoke'
+}
+if ($Account) {
+    Invoke-Check 'account smoke test' 'arena.desktop.AccountSmoke', (Join-Path $root 'arena-token.txt')
 }

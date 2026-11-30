@@ -60,6 +60,12 @@ There is no separate Back key. Activity menu key not recorded.
 - AES-128-GCM encryption: 64 KB in 1023 ms, about 62 KB/s.
 - Heap: about 10432 KB could be allocated in 64 KB blocks; total heap then 13938 KB.
 
+## App core (Are.na 0.1.0, 2026-11-30, EDGE, reported by the user)
+- Works on the phone and looks very much like the emulator.
+- Fetching the channel list takes roughly 11 s (not broken down by step).
+- After exit and reopening, the list is there at once.
+- Refresh and Stop work.
+
 ## What the timings mean for the app
 - Keep the session open for a whole outbox flush: a new one costs 3.5-4.2 s, a request on an open one 0.4-0.8 s.
 - Generate the next X25519 key pair while idle (saves about 0.55 s per connection).

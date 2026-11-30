@@ -1,0 +1,22 @@
+package arena.emutest;
+
+/** A made-up second page of a channel list, compressed on the PC with zlib. */
+final class Fixtures {
+    static final String PAGE_TWO_GZIP_HEX = ""
+            + "1f8b080000000000020ab596cd8adb3014855f45dcb5077c6de7cfbb32d03274d53250682941b16f12318a64acebb469"
+            + "0874db751fa2ccaa0f9137e9930c31a4b84d46d0ca5e2546229c0f9ff09d3d6c8825e47b289aba26c3f34aae08f22402"
+            + "b62c75fbe83acf856d0c439ec511aca59b6f6c4de73b4ba91d1d2228e5e9173fec41959027711c01ef2a821c6ed7d218"
+            + "d21081d3cd0a72289238860858b13e9dbffaa2aa8a4a51fcbeb7554e2d9456bc831caa66a155011134552999cab964c8"
+            + "218993f14d3cb989a7f798e6599a67f81e226873ba16cc1aa6f67b7c0a47aea855c5ca9ad3e146d60fa5fd642087a5d2"
+            + "9a6af1c7071c0ed19903bd1cd8e1387edba8557d7c14855c1e1fc5afafdf8591c79f5b124b79fc214bfa9bacd0d65119"
+            + "403609224bbc644987ec85a825afa916da9ad5f93d89f654f05ab228a4319645659d530bbd134bc5c21a610d09adcc05"
+            + "7855abad640a20c72c083df5a2a71df4b7244b6556422bc7bd3733c1208acc4b917528eee9333735b9de1b984c830846"
+            + "5e825187e0a56d4c29dacbbd97291d05418cbd10e30ec43ba91f5cef2dca92a0f8136ffc4927fe6bc5c59a4cef25ca66"
+            + "4100532fc0b4fb37b056bbfefb331a07e59f79f3cf3af9df3496a9ff028dd390fce8353d7a4c2feeeefa576290edd16b"
+            + "7bfc27db5fa10bafda2448f9e8553ef6a9fc6bf4a13d9d06491fbdd2c7e7a43f44496741de47aff7f19af707e9e22cc8"
+            + "fde8753f5e77ff10adc23848ffe8d53f5ee87f883e21064d00f44e00bc320106e91362d00e40ef0ec08b1d30489792a0"
+            + "2980de29809753609032a5ff35073e1e9e0034a0a6f555100000";
+
+    private Fixtures() {
+    }
+}
