@@ -6,26 +6,36 @@ import arena.ui.Screen;
 import arena.ui.Text;
 import arena.ui.Theme;
 import javax.microedition.lcdui.Graphics;
-import javax.microedition.lcdui.Image;
 
-/** A look at a photo before it goes anywhere. */
-final class ReviewScreen extends Screen {
-    private final Flow flow;
-    private final Item item;
-    /* Just taken, so going back means taking it again. */
-    private final boolean fresh;
-    private boolean loading;
-    private volatile Image preview;
-    private volatile String notice;
+/** A look at, or a listen to, a capture before it goes anywhere. */
+abstract class ReviewScreen extends Screen {
+    /** Just captured, so going back means capturing it again. */
+    static final int CAPTURED = 0;
+    /** Opened from the outbox. */
+    static final int STORED = 1;
 
-    ReviewScreen(Flow flow, Item item, boolean fresh) {
+    protected final Flow flow;
+    protected final Item item;
+    private final int origin;
+
+    ReviewScreen(Flow flow, Item item, int origin) {
         this.flow = flow;
         this.item = item;
-        this.fresh = fresh;
+        this.origin = origin;
     }
 
-    public String title() {
-        return "Photo";
+    /** Draws what there is to see of the capture. */
+    protected abstract void paintContent(Graphics g, int width, int height);
+
+    /** The label for capturing again. */
+    protected abstract String againLabel();
+
+    /** Replaces this screen and its capture with a new try. */
+    protected abstract void again();
+
+    /** The centre key. */
+    protected void select() {
+        choose();
     }
 
     protected String badge() {
@@ -37,21 +47,19 @@ final class ReviewScreen extends Screen {
     }
 
     protected String rightLabel() {
-        return fresh ? "Retake" : "Back";
+        return origin == CAPTURED ? againLabel() : "Back";
+    }
+
+    /** How much of the content area is left above the lines at the bottom. */
+    static int room(int height) {
+        return height - 2 * Theme.SMALL.getHeight() - 6;
     }
 
     protected void paint(Graphics g, int width, int height) {
         int line = Theme.SMALL.getHeight();
-        int room = height - 2 * line - 6;
-        Image picture = preview;
         g.setFont(Theme.SMALL);
-        if (picture != null) {
-            g.drawImage(picture, width / 2, room / 2, Graphics.HCENTER | Graphics.VCENTER);
-        } else {
-            g.setColor(Theme.MUTED);
-            g.drawString(notice != null ? notice : "Loading...", width / 2, room / 2,
-                    Graphics.TOP | Graphics.HCENTER);
-        }
+        paintContent(g, width, room(height));
+        g.setFont(Theme.SMALL);
         if (settled()) {
             int last = flow.lastChannels().length;
             String keys = (last > 0 ? "# same as last (" + last + ")   " : "") + "* title";
@@ -65,45 +73,26 @@ final class ReviewScreen extends Screen {
         }
     }
 
-    protected void shown() {
-        synchronized (this) {
-            if (loading) {
-                return;
-            }
-            loading = true;
-        }
-        final int width = flow.ui.getWidth();
-        final int height = flow.ui.contentHeight() - 2 * Theme.SMALL.getHeight() - 6;
-        // Decoding a large picture takes a while.
-        new Thread() {
-            public void run() {
-                try {
-                    byte[] jpeg = flow.app.outbox.photo(item);
-                    preview = scale(Image.createImage(jpeg, 0, jpeg.length), width, height);
-                } catch (Throwable e) {
-                    // The picture may be too large to decode; it can still be sent.
-                    notice = "No preview";
-                }
-                flow.ui.repaint();
-            }
-        }.start();
-    }
-
     protected boolean key(int key) {
-        if (key == Keys.SOFT_LEFT || key == Keys.SELECT) {
-            if (settled()) {
-                flow.choose(item, null);
-            }
+        if (key == Keys.SOFT_LEFT) {
+            choose();
+        } else if (key == Keys.SELECT) {
+            select();
         } else if (key == '#') {
             if (settled()) {
-                flow.sendAsLast(item);
+                flow.sendAsLast(new Item[] {item});
             }
         } else if (key == '*') {
             if (settled()) {
                 flow.editTitle(item);
             }
-        } else if (fresh && (key == Keys.SOFT_RIGHT || key == Keys.CLEAR)) {
-            flow.retake(this, item);
+        } else if (origin == CAPTURED && (key == Keys.SOFT_RIGHT || key == Keys.CLEAR)) {
+            // Once on its way it is left alone, and only the screen goes.
+            if (settled()) {
+                again();
+            } else {
+                ui().remove(this);
+            }
         } else if (key != Keys.CAMERA) {
             // The side button is easily pressed by accident; it does nothing here.
             return false;
@@ -111,37 +100,14 @@ final class ReviewScreen extends Screen {
         return true;
     }
 
+    private void choose() {
+        if (settled()) {
+            flow.choose(item, null);
+        }
+    }
+
     /* Still ours to change: not gone, going or possibly arrived. */
     private boolean settled() {
         return !item.removed && !item.maybeSent && flow.app.uploader.sending() != item;
-    }
-
-    /* The picture made to fit, by taking the nearest pixels. */
-    private static Image scale(Image source, int width, int height) {
-        int sw = source.getWidth();
-        int sh = source.getHeight();
-        if (sw <= width && sh <= height) {
-            return source;
-        }
-        int w = width;
-        int h = sh * width / sw;
-        if (h > height) {
-            h = height;
-            w = sw * height / sh;
-        }
-        w = Math.max(w, 1);
-        h = Math.max(h, 1);
-        Image result = Image.createImage(w, h);
-        Graphics g = result.getGraphics();
-        int[] from = new int[sw];
-        int[] to = new int[w];
-        for (int y = 0; y < h; y++) {
-            source.getRGB(from, 0, sw, 0, y * sh / h, sw, 1);
-            for (int x = 0; x < w; x++) {
-                to[x] = from[x * sw / w];
-            }
-            g.drawRGB(to, 0, w, 0, y, w, 1, false);
-        }
-        return result;
     }
 }

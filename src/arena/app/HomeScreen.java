@@ -23,9 +23,6 @@ public final class HomeScreen extends Screen {
     private final Flow flow;
     private final App app;
     private final Runnable exit;
-    /* Answer to the last key, shown instead of the status. */
-    private String notice;
-
     public HomeScreen(Flow flow, Runnable exit) {
         this.flow = flow;
         app = flow.app;
@@ -38,7 +35,8 @@ public final class HomeScreen extends Screen {
 
     protected String badge() {
         String sending = app.sendBadge();
-        return sending != null ? sending : app.isRefreshing() ? "syncing" : null;
+        return sending != null ? sending : app.justSent() ? "sent"
+                : app.isRefreshing() ? "syncing" : null;
     }
 
     protected String leftLabel() {
@@ -63,21 +61,18 @@ public final class HomeScreen extends Screen {
         int right = x + middle + GAP;
         int y = 14 + TILE_HEIGHT + GAP;
         g.setFont(font);
-        tile(g, x, y - TILE_HEIGHT - GAP, middle, "Note", true);
-        tile(g, left, y, side, "Gallery", false);
-        tile(g, x, y, middle, "Camera", true);
-        tile(g, right, y, side, "Voice", false);
-        tile(g, x, y + TILE_HEIGHT + GAP, middle, "Channels", true);
+        tile(g, x, y - TILE_HEIGHT - GAP, middle, "Note");
+        tile(g, left, y, side, "Gallery");
+        tile(g, x, y, middle, "Camera");
+        tile(g, right, y, side, "Voice");
+        tile(g, x, y + TILE_HEIGHT + GAP, middle, "Channels");
 
         Account account = app.account();
-        String status = notice;
-        if (status == null) {
-            status = account == null
-                    ? "Not set up. Press the centre key to start." : app.status();
-            String outbox = app.sendStatus();
-            if (outbox.length() > 0) {
-                status = outbox + "\n" + status;
-            }
+        String status = account == null
+                ? "Not set up. Press the centre key to start." : app.status();
+        String outbox = app.sendStatus();
+        if (outbox.length() > 0) {
+            status = outbox + "\n" + status;
         }
         g.setFont(Theme.SMALL);
         g.setColor(Theme.MUTED);
@@ -86,7 +81,6 @@ public final class HomeScreen extends Screen {
     }
 
     protected boolean key(int key) {
-        notice = null;
         if (key == Keys.SOFT_LEFT) {
             ui().push(new MenuScreen(flow));
         } else if (key == Keys.SOFT_RIGHT) {
@@ -100,9 +94,9 @@ public final class HomeScreen extends Screen {
         } else if (key == Keys.SELECT || key == Keys.CAMERA) {
             flow.camera();
         } else if (key == Keys.LEFT) {
-            notice = "The gallery comes in a later version.";
+            flow.gallery();
         } else if (key == Keys.RIGHT) {
-            notice = "Voice comes in a later version.";
+            flow.voice();
         } else {
             return false;
         }
@@ -117,11 +111,9 @@ public final class HomeScreen extends Screen {
         return width;
     }
 
-    private static void tile(Graphics g, int x, int y, int width, String label,
-            boolean ready) {
-        g.setColor(ready ? Theme.TEXT : Theme.LINE);
+    private static void tile(Graphics g, int x, int y, int width, String label) {
+        g.setColor(Theme.TEXT);
         g.drawRect(x, y, width - 1, TILE_HEIGHT - 1);
-        g.setColor(ready ? Theme.TEXT : Theme.MUTED);
         g.drawString(label, x + width / 2,
                 y + (TILE_HEIGHT - g.getFont().getHeight()) / 2,
                 Graphics.TOP | Graphics.HCENTER);

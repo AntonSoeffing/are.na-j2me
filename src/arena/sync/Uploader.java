@@ -2,11 +2,14 @@ package arena.sync;
 
 import arena.api.ArenaApi;
 import arena.api.Upload;
+import arena.media.FileNames;
+import arena.media.JpegTurn;
 import arena.net.ByteBody;
 import arena.net.Dialer;
 import arena.net.HttpClient;
 import arena.net.HttpResponse;
 import arena.net.HttpStatusException;
+import arena.net.RequestBody;
 import arena.net.ResponseHandler;
 import arena.net.SendProgress;
 import arena.net.UnconfirmedException;
@@ -19,8 +22,8 @@ import java.util.Date;
 
 /**
  * Sends the queued items of the outbox, one at a time, on a thread of its own.
- * A photo is uploaded first: ask for an address, PUT the file there, then
- * create the block. Each step is stored, so an interrupted item carries on
+ * A photo, recording or file is uploaded first: ask for an address, PUT the
+ * bytes there, then create the block. Each step is stored, so an interrupted item carries on
  * where it was. A block is never asked for twice without first looking whether
  * it is already there.
  *
@@ -39,7 +42,6 @@ public final class Uploader {
     /* A thread that has shown no sign of life for this long is given up on. */
     private static final long STUCK = 5 * 60 * 1000;
     private static final int UPLOAD_TRIES = 3;
-    private static final String PHOTO_TYPE = "image/jpeg";
     private static final ResponseHandler IGNORE = new ResponseHandler() {
         public void handle(HttpResponse response) {
         }
@@ -58,6 +60,7 @@ public final class Uploader {
 
     private Runnable listener;
     private Runnable idleWork;
+    private Files files;
 
     private Worker worker;
     /* Counts calls that give the thread reason to look again. */
@@ -72,6 +75,7 @@ public final class Uploader {
     private volatile int percent;
     private volatile String message;
     private volatile int sent;
+    private volatile long sentAt;
 
     /** @param retryDelay milliseconds HttpClient waits before its second try */
     public Uploader(Outbox outbox, Dialer dialer, Source source, int retryDelay) {
@@ -89,6 +93,11 @@ public final class Uploader {
     /** Work done on the thread when it has nothing else to do and may use the network. */
     public void setIdleWork(Runnable idleWork) {
         this.idleWork = idleWork;
+    }
+
+    /** Where file items are read from. */
+    public void setFiles(Files files) {
+        this.files = files;
     }
 
     /** Sends what is queued now, without waiting any longer. */
@@ -138,7 +147,7 @@ public final class Uploader {
         return sending;
     }
 
-    /** How much of the photo being sent has gone, or -1 outside an upload. */
+    /** How much of the upload being made has gone, or -1 outside an upload. */
     public int percent() {
         return percent;
     }
@@ -151,6 +160,11 @@ public final class Uploader {
     /** Blocks created since the app started. */
     public int sentCount() {
         return sent;
+    }
+
+    /** When the last block was created, in System.currentTimeMillis() time. */
+    public long sentAt() {
+        return sentAt;
     }
 
     /**
@@ -356,7 +370,7 @@ public final class Uploader {
                 }
                 setMaybeSent(item, false);
             }
-            String value = item.kind == Item.PHOTO ? upload(arena, item) : item.text;
+            String value = item.kind == Item.NOTE ? item.text : upload(arena, item);
             HttpClient http = api();
             if (http.isOpen() && http.idleTime() > CHECK_AFTER) {
                 arena.ping();
@@ -384,11 +398,16 @@ public final class Uploader {
             done(item);
         }
 
-        /* Puts the photo on the upload server and returns what names it. */
+        /* Puts the bytes on the upload server and returns what names them. */
         private String upload(ArenaApi arena, Item item) throws IOException {
+            String type = contentType(item);
             long age = System.currentTimeMillis() - item.presigned;
-            if (item.uploadKey.length() == 0 || age < 0 || age >= ADDRESS_LIFE) {
-                Upload fresh = arena.presign(fileName(item.created), PHOTO_TYPE);
+            boolean stale = item.uploadKey.length() == 0 || age < 0 || age >= ADDRESS_LIFE;
+            // A file is looked for before anything is asked of the server.
+            RequestBody file = item.kind == Item.FILE && (stale || !item.uploaded)
+                    ? file(item, type) : null;
+            if (stale) {
+                Upload fresh = arena.presign(fileName(item), type);
                 synchronized (outbox) {
                     item.forgetUpload();
                     item.uploadUrl = fresh.url;
@@ -399,12 +418,12 @@ public final class Uploader {
             }
             Upload target = new Upload(item.uploadUrl, item.uploadKey);
             if (!item.uploaded) {
-                byte[] photo = outbox.photo(item);
+                RequestBody bytes = file != null ? file : new ByteBody(outbox.media(item));
                 try {
                     storage(target.host()).send("PUT", target.path(),
                             "User-Agent: " + ArenaApi.USER_AGENT + "\r\n"
-                                    + "Content-Type: " + PHOTO_TYPE + "\r\n",
-                            new ByteBody(photo), true, this, IGNORE);
+                                    + "Content-Type: " + type + "\r\n",
+                            bytes, true, this, IGNORE);
                 } catch (HttpStatusException e) {
                     if (e.status >= 500) {
                         throw new IOException("Upload server error " + e.status);
@@ -428,6 +447,24 @@ public final class Uploader {
                 changed();
             }
             return target.blockValue();
+        }
+
+        private RequestBody file(Item item, String type) throws IOException {
+            try {
+                RequestBody body = files == null ? null : files.body(item.file);
+                if (body == null) {
+                    throw new Refused("The file is no longer on the phone");
+                }
+                if (item.turn != 0) {
+                    body = type.equals("image/jpeg") ? JpegTurn.turned(body, item.turn) : null;
+                    if (body == null) {
+                        throw new Refused("This picture cannot be turned");
+                    }
+                }
+                return body;
+            } catch (SecurityException e) {
+                throw new Refused("Reading the file was not allowed");
+            }
         }
 
         public void sent(int bytes, int total) {
@@ -465,6 +502,7 @@ public final class Uploader {
                 }
                 failures = 0;
                 retryAt = 0;
+                sentAt = System.currentTimeMillis();
                 sent++;
             }
             outbox.remove(item);
@@ -577,18 +615,35 @@ public final class Uploader {
         }
     }
 
+    private static String contentType(Item item) throws Refused {
+        if (item.kind == Item.PHOTO) {
+            return "image/jpeg";
+        }
+        if (item.kind == Item.VOICE) {
+            return "audio/wav";
+        }
+        String type = FileNames.pictureType(item.file);
+        if (type == null) {
+            throw new Refused("Not a kind of file that can be sent");
+        }
+        return type;
+    }
+
     /*
-     * Named after when it was taken, as a camera would: Are.na shows the name
-     * as the title of a block that has none.
+     * A file keeps its name. A capture is named after when it was made, as a
+     * camera would: Are.na shows the name as the title of a block that has none.
      */
-    static String fileName(long created) {
+    static String fileName(Item item) {
+        if (item.kind == Item.FILE) {
+            return FileNames.last(item.file);
+        }
         Calendar when = Calendar.getInstance();
-        when.setTime(new Date(created));
+        when.setTime(new Date(item.created));
         return "W910i-" + (when.get(Calendar.YEAR) * 10000
                 + (when.get(Calendar.MONTH) + 1) * 100 + when.get(Calendar.DAY_OF_MONTH)) + "-"
                 + String.valueOf(1000000 + when.get(Calendar.HOUR_OF_DAY) * 10000
                         + when.get(Calendar.MINUTE) * 100 + when.get(Calendar.SECOND)).substring(1)
-                + ".jpg";
+                + (item.kind == Item.VOICE ? ".wav" : ".jpg");
     }
 
     /* The item can never be sent as it is. */

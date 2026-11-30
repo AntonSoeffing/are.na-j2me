@@ -11,10 +11,12 @@ import arena.api.Channel;
 import arena.api.Upload;
 import arena.json.JsonReader;
 import arena.json.JsonWriter;
+import arena.media.Exif;
 import arena.net.ByteBody;
 import arena.net.HttpClient;
 import arena.net.HttpResponse;
 import arena.net.HttpStatusException;
+import arena.net.RequestBody;
 import arena.net.ResponseHandler;
 import arena.net.SendProgress;
 import arena.net.UnconfirmedException;
@@ -25,12 +27,18 @@ import arena.store.Keypad;
 import arena.store.Outbox;
 import arena.store.Recents;
 import arena.sync.ChannelCreation;
+import arena.sync.Files;
 import arena.sync.Uploader;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 
 /** Offline checks of sending: requests with bodies, the outbox, the uploader and picking. */
@@ -48,7 +56,10 @@ public final class UploadTest {
         picking();
         channels();
         outbox();
+        olderOutbox();
         sending();
+        recordings();
+        files();
         interrupted();
         refusals();
         thread();
@@ -441,7 +452,7 @@ public final class UploadTest {
                 && read.presigned == 12345 && read.uploaded && read.maybeSent
                 && read.attempts == 2 && read.problem.equals("why") && read.size == 3, "read back");
         equal(longText, all[1].text, "long note");
-        check(Arrays.equals(box.photo(read), new byte[] {1, 2, 3}), "photo");
+        check(Arrays.equals(box.media(read), new byte[] {1, 2, 3}), "photo");
 
         // The one tried least goes first, then the oldest.
         box.queue(all[1], new long[] {7});
@@ -478,6 +489,208 @@ public final class UploadTest {
         } catch (IOException e) {
             check(media.entries.size() == before && box.all().length == 1, "nothing left over");
         }
+    }
+
+    /* An item as version 0.3 stored it, which must survive an update. */
+    private static void olderOutbox() throws Exception {
+        MemoryStore items = new MemoryStore();
+        MemoryStore media = new MemoryStore();
+        int photo = media.add(new byte[] {4, 5});
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeByte(1);
+        out.writeByte(Item.PHOTO);
+        out.writeByte(Item.QUEUED);
+        out.writeUTF("old");
+        out.writeLong(77);
+        for (String s : new String[] {"", "A title", ""}) {
+            out.writeInt(s.length());
+            out.writeChars(s);
+        }
+        out.writeByte(1);
+        out.writeLong(9);
+        out.writeInt(photo);
+        out.writeInt(2);
+        out.writeUTF("");
+        out.writeUTF("");
+        out.writeLong(0);
+        out.writeBoolean(false);
+        out.writeBoolean(false);
+        out.writeInt(1);
+        out.writeInt(0);
+        items.add(bytes.toByteArray());
+        Outbox box = new Outbox(items, media);
+        box.load();
+        Item read = box.all()[0];
+        check(read.mark.equals("old") && read.title.equals("A title") && read.channels[0] == 9
+                && read.attempts == 1 && read.file.length() == 0
+                && Arrays.equals(box.media(read), new byte[] {4, 5}), "item of 0.3");
+        box.save(read);
+        box = new Outbox(items, media);
+        box.load();
+        check(box.all().length == 1 && box.all()[0].mark.equals("old"), "stored anew");
+
+        byte[] now = items.get(box.all()[0].id);
+        byte[] before = Arrays.copyOf(now, now.length - 1);
+        before[0] = 2;
+        items.set(box.all()[0].id, before);
+        box = new Outbox(items, media);
+        box.load();
+        check(box.all().length == 1 && box.all()[0].mark.equals("old")
+                && box.all()[0].turn == 0, "item of 0.4.0");
+    }
+
+    private static void recordings() throws Exception {
+        Rig rig = new Rig();
+        rig.server.connection(created(presignJson()), created("{}")).connection(ok(""));
+        Item voice = rig.box.addVoice("mk", System.currentTimeMillis(), new byte[] {1, 2, 3});
+        check(voice.kind == Item.VOICE && voice.size == 3 && rig.stored().kind == Item.VOICE,
+                "recording kept");
+        rig.box.queue(voice, new long[] {5});
+        rig.uploader.sendNext();
+        check(rig.box.all().length == 0 && rig.media.entries.isEmpty(), "recording sent");
+        check(rig.server.requests.get(0).matches("(?s).*\"filename\":\"W910i-20[0-9]{6}-[0-9]{6}"
+                + "[.]wav\",\"content_type\":\"audio/wav\".*"), "name and type");
+        check(rig.server.requests.get(1).contains("Content-Type: audio/wav\r\n"), "type of PUT");
+    }
+
+    /** Files by URL; a URL that is not listed is not there. */
+    private static final class MemoryFiles implements Files {
+        final Map<String, byte[]> contents = new HashMap<String, byte[]>();
+        int opened;
+        boolean refuse;
+        boolean broken;
+
+        public RequestBody body(String url) throws IOException {
+            if (refuse) {
+                throw new SecurityException();
+            }
+            final byte[] bytes = contents.get(url);
+            return bytes == null ? null : new RequestBody() {
+                public int length() {
+                    return bytes.length;
+                }
+
+                public InputStream open() throws IOException {
+                    opened++;
+                    if (broken) {
+                        throw new IOException("Card removed");
+                    }
+                    return new ByteArrayInputStream(bytes);
+                }
+            };
+        }
+    }
+
+    private static void files() throws Exception {
+        String url = "file:///e:/DCIM/100MSDCF/DSC00012.JPG";
+        byte[] bytes = new byte[30000];
+        new Random(24).nextBytes(bytes);
+
+        // Sent from where it is, under its own name, again after a lost try.
+        Rig rig = new Rig();
+        MemoryFiles files = new MemoryFiles();
+        files.contents.put(url, bytes);
+        rig.uploader.setFiles(files);
+        rig.server.connection(created(presignJson()), created("{}"))
+                .connection(reply("")).connection(ok(""));
+        Item item = rig.box.addFile("mk", 1, url, bytes.length, 0);
+        check(item.kind == Item.FILE && rig.media.entries.isEmpty()
+                && rig.stored().file.equals(url) && rig.stored().size == 30000, "only the URL");
+        rig.box.queue(item, new long[] {5});
+        rig.uploader.sendNext();
+        check(rig.box.all().length == 0 && files.opened == 2, "sent, read once for each try");
+        check(rig.server.requests.get(0).contains(
+                "\"filename\":\"DSC00012.JPG\",\"content_type\":\"image/jpeg\""), "own name");
+        check(Arrays.equals(body(rig.server.requests.get(2)).getBytes("ISO-8859-1"), bytes),
+                "the file");
+        check(files.contents.containsKey(url), "the file stays");
+
+        // The type follows the name.
+        rig = new Rig();
+        files.contents.put("file:///c:/pictures/a.png", new byte[] {1});
+        rig.uploader.setFiles(files);
+        rig.server.connection(created(presignJson()), created("{}")).connection(ok(""));
+        rig.box.queue(rig.box.addFile("mk", 1, "file:///c:/pictures/a.png", 1, 0), new long[] {5});
+        rig.uploader.sendNext();
+        check(rig.server.requests.get(1).contains("Content-Type: image/png\r\n"), "png");
+
+        // A turned picture says so on the way; the file is as it was.
+        byte[] jpeg = {(byte) 0xff, (byte) 0xd8, (byte) 0xff, (byte) 0xda, 0, 2, 7,
+            (byte) 0xff, (byte) 0xd9};
+        files.contents.put("file:///c:/camera/t.jpg", jpeg.clone());
+        rig = new Rig();
+        rig.uploader.setFiles(files);
+        rig.server.connection(created(presignJson()), created("{}")).connection(ok(""));
+        item = rig.box.addFile("mk", 1, "file:///c:/camera/t.jpg", jpeg.length, 1);
+        check(rig.stored().turn == 1, "turn kept");
+        rig.box.queue(item, new long[] {5});
+        rig.uploader.sendNext();
+        byte[] sent = body(rig.server.requests.get(1)).getBytes("ISO-8859-1");
+        check(rig.box.all().length == 0 && sent.length == jpeg.length + 36
+                && Exif.read(new ByteArrayInputStream(sent)).orientation == 6, "turned");
+        check(Arrays.equals(files.contents.get("file:///c:/camera/t.jpg"), jpeg), "file kept");
+
+        // One that cannot be turned fails.
+        rig = new Rig();
+        rig.uploader.setFiles(files);
+        item = rig.box.addFile("mk", 1, "file:///c:/pictures/a.png", 1, 2);
+        rig.box.queue(item, new long[] {5});
+        rig.uploader.sendNext();
+        check(item.state == Item.FAILED && item.problem.indexOf("turned") >= 0
+                && rig.server.dials == 0, "cannot turn");
+
+        // Gone, refused or of an unknown kind: failed, with nothing asked of the server.
+        String[] why = {"no longer", "not allowed", "kind of file"};
+        for (int i = 0; i < why.length; i++) {
+            rig = new Rig();
+            MemoryFiles other = new MemoryFiles();
+            other.refuse = i == 1;
+            rig.uploader.setFiles(other);
+            Item bad = rig.box.addFile("mk", 1, i == 2 ? "file:///c:/a.3gp" : url, 5, 0);
+            rig.box.queue(bad, new long[] {5});
+            rig.uploader.sendNext();
+            check(bad.state == Item.FAILED && bad.problem.indexOf(why[i]) >= 0
+                    && rig.server.dials == 0, why[i] + ": " + bad.problem);
+        }
+
+        // Unreadable for now: it waits.
+        rig = new Rig();
+        files.broken = true;
+        rig.uploader.setFiles(files);
+        rig.server.connection(created(presignJson())).connection(ok("")).connection(ok(""))
+                .connection(ok(""));
+        item = rig.box.addFile("mk", 1, url, bytes.length, 0);
+        rig.box.queue(item, new long[] {5});
+        rig.uploader.sendNext();
+        check(item.state == Item.QUEUED && item.problem.equals("Card removed"), "kept");
+
+        // An upload too old to use is made again from the file.
+        rig = new Rig();
+        files.broken = false;
+        rig.uploader.setFiles(files);
+        item = rig.box.addFile("mk", 1, url, bytes.length, 0);
+        item.uploadUrl = UPLOAD_URL;
+        item.uploadKey = UPLOAD_KEY;
+        item.uploaded = true;
+        item.presigned = System.currentTimeMillis() - 56 * 60 * 1000;
+        rig.box.queue(item, new long[] {5});
+        rig.server.connection(created(presignJson()), created("{}")).connection(ok(""));
+        rig.uploader.sendNext();
+        check(rig.box.all().length == 0 && count(rig.lines(), "PUT ") == 1, "old upload");
+
+        // Uploaded already: the file is not needed any more.
+        rig = new Rig();
+        rig.uploader.setFiles(new MemoryFiles());
+        item = rig.box.addFile("mk", 1, url, 5, 0);
+        item.uploadUrl = UPLOAD_URL;
+        item.uploadKey = UPLOAD_KEY;
+        item.uploaded = true;
+        item.presigned = System.currentTimeMillis();
+        rig.box.queue(item, new long[] {5});
+        rig.server.connection(created("{}"));
+        rig.uploader.sendNext();
+        check(rig.box.all().length == 0, "block only");
     }
 
     // ---- uploader ----

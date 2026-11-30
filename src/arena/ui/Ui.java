@@ -196,6 +196,19 @@ public final class Ui extends Canvas {
         }
     }
 
+    protected void keyReleased(int code) {
+        handleRelease(code);
+    }
+
+    /** What letting a key go does. */
+    public void handleRelease(int code) {
+        Screen screen = top();
+        if (screen != null) {
+            screen.released(Keys.of(this, code));
+        }
+        repaint();
+    }
+
     protected void sizeChanged(int width, int height) {
         repaint();
     }

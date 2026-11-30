@@ -1,14 +1,18 @@
 package arena.desktop;
 
 import arena.api.ArenaApi;
+import arena.media.Wav;
+import arena.net.ByteBody;
 import arena.net.Dialer;
 import arena.net.HttpClient;
 import arena.net.Link;
+import arena.net.RequestBody;
 import arena.net.TlsDialer;
 import arena.net.TransportFactory;
 import arena.store.Account;
 import arena.store.Item;
 import arena.store.Outbox;
+import arena.sync.Files;
 import arena.sync.Uploader;
 import arena.tls.PinnedVerifier;
 import arena.tls.RandomSource;
@@ -16,17 +20,21 @@ import arena.tls.Transport;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.security.SecureRandom;
 import javax.imageio.ImageIO;
+import javax.sound.sampled.AudioFileFormat;
+import javax.sound.sampled.AudioFormat;
+import javax.sound.sampled.AudioInputStream;
+import javax.sound.sampled.AudioSystem;
 
 /**
- * Sends a note and a photo with the phone's code and the account in the token
- * file. It writes to one channel only, the private are.na-j2me-test, and leaves
- * the two blocks there. Prints no token.
+ * Sends a note, a photo, a recording and a picture file with the phone's code
+ * and the account in the token file. It writes to one channel only, the private
+ * are.na-j2me-test, and leaves the four blocks there. Prints no token.
  *
  * usage: UploadSmoke <token file>
  */
@@ -36,7 +44,8 @@ public final class UploadSmoke {
     private static int dials;
 
     public static void main(String[] args) throws Exception {
-        final String token = Account.parseToken(Files.readAllBytes(Paths.get(args[0])));
+        final String token = Account.parseToken(
+                java.nio.file.Files.readAllBytes(Paths.get(args[0])));
         if (token == null) {
             throw new IOException("no token in " + args[0]);
         }
@@ -82,6 +91,24 @@ public final class UploadSmoke {
         photo.description = "Upload test from the J2ME code";
         send(uploader, photo, "photo of " + jpeg.length + " bytes");
 
+        byte[] wav = Wav.compress(tone());
+        Item voice = outbox.addVoice("smoke-voice-" + run, System.currentTimeMillis(), wav);
+        outbox.queue(voice, channels);
+        voice.description = "Upload test from the J2ME code";
+        send(uploader, voice, "recording of " + wav.length + " bytes");
+
+        final byte[] picture = picture();
+        uploader.setFiles(new Files() {
+            public RequestBody body(String url) {
+                return new ByteBody(picture);
+            }
+        });
+        Item file = outbox.addFile("smoke-file-" + run, System.currentTimeMillis(),
+                "file:///c:/pictures/DSC-smoke.jpg", picture.length, 0);
+        outbox.queue(file, channels);
+        file.description = "Upload test from the J2ME code";
+        send(uploader, file, "picture file of " + picture.length + " bytes");
+
         // As after a lost reply: the uploader must find the note and not post it again.
         Item again = outbox.add(note.mark, System.currentTimeMillis(), note.text, null);
         outbox.queue(again, channels);
@@ -92,6 +119,8 @@ public final class UploadSmoke {
         try {
             ArenaApi api = new ArenaApi(http, token);
             if (!api.hasBlock(TEST_CHANNEL, note.mark) || !api.hasBlock(TEST_CHANNEL, photo.mark)
+                    || !api.hasBlock(TEST_CHANNEL, voice.mark)
+                    || !api.hasBlock(TEST_CHANNEL, file.mark)
                     || api.hasBlock(TEST_CHANNEL, "smoke-absent-" + run)) {
                 throw new IOException("the marks do not tell the blocks apart");
             }
@@ -109,6 +138,21 @@ public final class UploadSmoke {
             throw new IOException(what + " was not sent: " + item.problem);
         }
         System.out.println(what + ": done in " + (System.currentTimeMillis() - start) + " ms");
+    }
+
+    /* Two seconds of a 440 Hz tone, as the phone would record it. */
+    private static byte[] tone() throws IOException {
+        byte[] samples = new byte[2 * 16000];
+        for (int i = 0; i < 16000; i++) {
+            int value = (int) (8000 * Math.sin(2 * Math.PI * 440 * i / 8000));
+            samples[2 * i] = (byte) value;
+            samples[2 * i + 1] = (byte) (value >> 8);
+        }
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        AudioSystem.write(new AudioInputStream(new ByteArrayInputStream(samples),
+                new AudioFormat(8000, 16, 1, true, false), 16000),
+                AudioFileFormat.Type.WAVE, bytes);
+        return bytes.toByteArray();
     }
 
     /* A 640x480 JPEG of about the size a phone photo of that format has. */

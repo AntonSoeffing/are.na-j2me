@@ -50,4 +50,8 @@ public abstract class Screen {
     protected boolean key(int key) {
         return false;
     }
+
+    /** A key was let go; the same keys as for key(). */
+    protected void released(int key) {
+    }
 }

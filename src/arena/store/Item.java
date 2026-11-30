@@ -12,7 +12,12 @@ import java.io.IOException;
  */
 public final class Item {
     public static final int NOTE = 0;
+    /** A picture from the camera, kept in the app. */
     public static final int PHOTO = 1;
+    /** A recording, kept in the app as a WAV file. */
+    public static final int VOICE = 2;
+    /** A picture file on the phone, which is sent from where it is. */
+    public static final int FILE = 3;
 
     /** Kept, but the user has not said where it goes. */
     public static final int DRAFT = 0;
@@ -21,7 +26,8 @@ public final class Item {
     /** Refused; nothing happens until the user acts. */
     public static final int FAILED = 2;
 
-    private static final int VERSION = 1;
+    /* 1, written by 0.3, ends before the file; 2, by 0.4.0, before the turn. */
+    private static final int VERSION = 3;
     private static final int MAX_CHANNELS = 20;
 
     /** The number in the outbox. Later captures have higher ones. */
@@ -36,9 +42,14 @@ public final class Item {
     public String title = "";
     public String description = "";
     public long[] channels = new long[0];
-    /** The photo's entry in the media store, or 0, and its length. */
+    /** The photo's or recording's entry in the media store, or 0. */
     public int media;
+    /** The length of the photo, recording or file. */
     public int size;
+    /** The URL of the file on the phone, or empty. */
+    public String file = "";
+    /** Quarters clockwise the file is to be turned when sent. */
+    public int turn;
     /* The last upload address, if any, and when it was given out. */
     public String uploadUrl = "";
     public String uploadKey = "";
@@ -87,6 +98,8 @@ public final class Item {
         out.writeBoolean(maybeSent);
         out.writeInt(attempts);
         writeLong(out, problem);
+        out.writeUTF(file);
+        out.writeByte(turn);
         out.close();
         return bytes.toByteArray();
     }
@@ -95,7 +108,8 @@ public final class Item {
     static Item decode(int id, byte[] data) {
         try {
             DataInputStream in = new DataInputStream(new ByteArrayInputStream(data));
-            if (in.readByte() != VERSION) {
+            int version = in.readByte();
+            if (version < 1 || version > VERSION) {
                 return null;
             }
             Item item = new Item();
@@ -124,6 +138,12 @@ public final class Item {
             item.maybeSent = in.readBoolean();
             item.attempts = in.readInt();
             item.problem = readLong(in);
+            if (version >= 2) {
+                item.file = in.readUTF();
+            }
+            if (version >= 3) {
+                item.turn = in.readByte();
+            }
             return item;
         } catch (IOException e) {
             return null;

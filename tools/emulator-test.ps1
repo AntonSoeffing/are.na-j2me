@@ -31,7 +31,7 @@ try {
 
 & node (Join-Path $PSScriptRoot 'emulator-shots.js') $log $run
 if ($LASTEXITCODE -ne 0) { throw 'could not convert the pictures' }
-Select-String -Path $log -Pattern '^(pass|FAIL|ping|token file|camera|EMUTEST)' | ForEach-Object Line
+Select-String -Path $log -Pattern '^(pass|FAIL|ping|token file|camera|recorder|EMUTEST)' | ForEach-Object Line
 if (-not $done) { throw "the emulator did not finish; see $log" }
 if (-not (Select-String -Path $log -Pattern 'EMUTEST DONE .*failures=0$' -Quiet)) {
     throw 'emulator checks failed'

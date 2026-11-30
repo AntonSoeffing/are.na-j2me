@@ -11,7 +11,7 @@ import java.io.IOException;
 /** The parts of the Are.na v3 API in use. Replies are parsed as they arrive. */
 public final class ArenaApi {
     public static final String HOST = "api.are.na";
-    public static final String USER_AGENT = "ArenaJ2ME/0.3";
+    public static final String USER_AGENT = "ArenaJ2ME/0.4";
     /** Channels one block can be connected to at once. */
     public static final int MAX_CHANNELS = 20;
     /** The metadata key under which each block we create is marked. */

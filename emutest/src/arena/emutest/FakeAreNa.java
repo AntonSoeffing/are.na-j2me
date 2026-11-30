@@ -28,8 +28,9 @@ final class FakeAreNa implements Dialer {
     final Vector blocks = new Vector();
     /* The bodies of the channel requests that arrived. */
     final Vector channels = new Vector();
-    /* The length of the last file uploaded. */
+    /* The length of the last file uploaded, and its request. */
     volatile int uploaded = -1;
+    volatile String lastPut = "";
 
     public synchronized Link dial(String host, int port) {
         dials++;
@@ -117,6 +118,7 @@ final class FakeAreNa implements Dialer {
                         + "\",\"key\":\"uploads/u/p.jpg\"}],\"expires_in\":3600}");
             } else if (request.startsWith("PUT " + UPLOAD + " ")) {
                 uploaded = body.length();
+                lastPut = request;
                 body(out, "");
             } else if (request.startsWith("POST /v3/channels ")) {
                 channels.addElement(body);

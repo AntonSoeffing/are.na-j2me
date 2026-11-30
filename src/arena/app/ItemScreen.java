@@ -12,6 +12,8 @@ final class ItemScreen extends ListScreen {
     private static final String CHANNELS = "Choose channels";
     private static final String RETRY = "Try again";
     private static final String PHOTO = "Show photo";
+    private static final String PICTURE = "Show picture";
+    private static final String PLAY = "Play";
     private static final String TEXT = "Edit text";
     private static final String TITLE = "Title and description";
     private static final String DELETE = "Delete";
@@ -71,7 +73,7 @@ final class ItemScreen extends ListScreen {
             } catch (IOException e) {
                 ui().push(new MessageScreen("Not saved", e.getMessage()));
             }
-        } else if (action == PHOTO) {
+        } else if (action == PHOTO || action == PICTURE || action == PLAY) {
             flow.show(item);
         } else if (action == TEXT) {
             flow.editNote(item, false);
@@ -103,8 +105,9 @@ final class ItemScreen extends ListScreen {
         if (item.state == Item.FAILED) {
             actions.addElement(RETRY);
         }
-        if (item.kind == Item.PHOTO) {
-            actions.addElement(PHOTO);
+        if (item.kind != Item.NOTE) {
+            actions.addElement(item.kind == Item.VOICE ? PLAY
+                    : item.kind == Item.FILE ? PICTURE : PHOTO);
         }
         if (settled) {
             if (item.kind == Item.NOTE) {

@@ -51,9 +51,9 @@ docs/      device-notes.md (probe results), install.md (cert + signed-JAD steps)
 - **Home (works with the slider closed)**: a D-pad cross. Center = camera, Up = note, Right = voice, Left = gallery, Down = browse channels. The header shows outbox status (`↑2 queued`, `✓ sent`).
 - **Global keys**: camera key = open viewfinder from anywhere, press again to shoot. Soft-L = primary action (Send/Done). Soft-R = back. End closes the app, so every capture is persisted as soon as it is taken. C = delete character or deselect. Volume ± = page up/down in lists, zoom in the viewfinder.
 - **Text**: native `TextBox` so the phone's T9 dictionary works (a Canvas can't provide it). Then the picker.
-- **Voice**: hold Center to record, release to stop (walkie-talkie). AMR via `capture://audio`. Review screen: play / re-record / send.
+- **Voice**: hold Center to record, release to stop (walkie-talkie). PCM WAV via `capture://audio`, stored and sent as mu-law, or in 16 bit if chosen in the menu (changed 2026-11-30: Are.na refuses AMR). Review screen: play / re-record / send.
 - **Camera**: `capture://video` viewfinder, `getSnapshot` JPEG. The default is the largest size, 1600×1200 (changed 2026-11-30; configurable). Shows a quick preview; Soft-L accepts.
-- **Gallery**: JSR-75 listing of `fileconn.dir.photos` and the memory stick DCIM, newest first. Only the selected image gets previewed (no 2 MP thumbnail decoding). The original file is streamed to S3.
+- **Gallery**: JSR-75 listing of `fileconn.dir.photos` and the memory stick DCIM, newest first, as a grid with several pictures selectable (changed 2026-11-30). Small views come from the thumbnail inside the file where there is one. The original files are streamed to S3.
 - **Optional title/description**: one keypress (`*`) on the review screen opens a TextBox. Otherwise it is skipped, because speed comes first.
 - **Channel picker** (Canvas):
   - The list opens with **recent channels on top** (MRU in RMS), then all channels alphabetically. The last-used set is preselected; C unmarks all.
@@ -119,7 +119,7 @@ docs/      device-notes.md (probe results), install.md (cert + signed-JAD steps)
 - Discofi INSTALL.md (cert + sjad flow), gtrxac.fi/fh (plain-HTTP host + signer)
 - howsmyssl.com, a handy TLS check to run through our own TLS stack later
 - Installing the signed JAD needs a plain-HTTP host the phone browser can reach over cellular.
-- AMR may not be accepted or playable on Are.na. M0 checks this; the alternative is another MMAPI encoding.
+- AMR is not accepted by Are.na (checked 2026-11-30), so voice uses PCM, about 8 KB per second once halved.
 - X25519 handshake cost on the ARM9 CPU (Discofi suggests it is acceptable). Keep-alive and batching soften it.
 - The JP-8 heap. Mitigated by streaming everything and keeping only small records.
 - Upstream changes: Cloudflare/AWS dropping suites, or the v3 API evolving. The suite list and endpoints live in one place each.

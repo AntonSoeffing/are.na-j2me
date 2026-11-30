@@ -1,5 +1,6 @@
 package arena.app;
 
+import arena.media.FileNames;
 import arena.store.Item;
 import arena.ui.Keys;
 import arena.ui.ListScreen;
@@ -96,10 +97,14 @@ final class OutboxScreen extends ListScreen {
         if (item.kind == Item.NOTE) {
             return item.text.replace('\n', ' ');
         }
+        if (item.kind == Item.FILE) {
+            return FileNames.last(item.file);
+        }
         Calendar when = Calendar.getInstance();
         when.setTime(new Date(item.created));
         int minute = when.get(Calendar.MINUTE);
-        return "Photo " + when.get(Calendar.HOUR_OF_DAY) + ":" + (minute < 10 ? "0" : "") + minute;
+        return (item.kind == Item.VOICE ? "Voice " : "Photo ") + when.get(Calendar.HOUR_OF_DAY)
+                + ":" + (minute < 10 ? "0" : "") + minute;
     }
 
     static String state(Flow flow, Item item) {

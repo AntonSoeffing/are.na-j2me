@@ -14,6 +14,7 @@ public final class MenuScreen extends ListScreen {
     private static final String REFRESH = "Refresh channels";
     private static final String STOP = "Stop refreshing";
     private static final String SIZE = "Photo size";
+    private static final String VOICE = "Voice quality";
     private static final String IMPORT = "Import token";
     private static final String FORGET = "Remove token";
     private static final String ABOUT = "About";
@@ -54,6 +55,8 @@ public final class MenuScreen extends ListScreen {
             ui().remove(this);
         } else if (item == SIZE) {
             app.nextPhotoSize();
+        } else if (item == VOICE) {
+            app.toggleVoiceQuality();
         } else if (item == IMPORT) {
             ui().replace(this, new SetupScreen(app));
         } else if (item == FORGET) {
@@ -76,6 +79,7 @@ public final class MenuScreen extends ListScreen {
             items.addElement(app.isRefreshing() ? STOP : REFRESH);
         }
         items.addElement(SIZE);
+        items.addElement(VOICE);
         items.addElement(IMPORT);
         if (app.account() != null) {
             items.addElement(FORGET);
@@ -91,6 +95,9 @@ public final class MenuScreen extends ListScreen {
         }
         if (item == SIZE) {
             return SIZE + ": " + app.photoWidth() + "x" + app.photoHeight();
+        }
+        if (item == VOICE) {
+            return VOICE + (app.isFullVoice() ? ": 16 bit" : ": normal");
         }
         return item;
     }

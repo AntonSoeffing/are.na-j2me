@@ -16,30 +16,32 @@ $wtk  = 'C:\SonyEricsson\JavaME_SDK_CLDC\WTK2'
 $socket = 'javax.microedition.io.Connector.socket'
 $files  = 'javax.microedition.io.Connector.file.read, javax.microedition.io.Connector.file.write'
 $camera = 'javax.microedition.media.control.VideoControl.getSnapshot'
+$record = 'javax.microedition.media.control.RecordControl'
 # Raise Version for every update that goes onto the phone.
 # One MIDlet per suite: with more, the phone asks which to start every time.
 $targets = @{
     app = @{
-        File = 'Arena'; Name = 'Are.na'; Version = '0.3.1'
+        File = 'Arena'; Name = 'Are.na'; Version = '0.4.3'
         Class = 'arena.midlet.ArenaMidlet'
         Sources = @('src')
         Libraries = 'cldcapi11', 'midpapi20', 'jsr75', 'mmapi'
-        Permissions = "$socket, $files, $camera"
+        Permissions = "$socket, $files, $camera, $record"
     }
     probe = @{
-        File = 'ArenaProbe'; Name = 'Arena Probe'; Version = '0.4.0'
+        File = 'ArenaProbe'; Name = 'Arena Probe'; Version = '0.5.1'
         Class = 'arena.probe.ProbeMIDlet'
         Sources = 'probe\src', 'src\arena\tls', 'src\arena\store\Entropy.java',
-            'src\arena\store\SeedStore.java', 'src\arena\net\MidpSocketTransport.java'
-        Libraries = 'cldcapi11', 'midpapi20'
-        Permissions = $socket
+            'src\arena\store\SeedStore.java', 'src\arena\net\MidpSocketTransport.java',
+            'src\arena\media\Wav.java'
+        Libraries = 'cldcapi11', 'midpapi20', 'jsr75', 'mmapi'
+        Permissions = "$socket, $files, $record"
     }
     emutest = @{
         File = 'ArenaEmuTest'; Name = 'Arena Emulator Test'; Version = '1.0.0'
         Class = 'arena.emutest.EmuTestMIDlet'
         Sources = 'src', 'emutest\src'
         Libraries = 'cldcapi11', 'midpapi20', 'jsr75', 'mmapi'
-        Permissions = "$socket, $files, $camera"
+        Permissions = "$socket, $files, $camera, $record"
     }
 }
 $t = $targets[$Target]

@@ -2,8 +2,8 @@
 #   .\desktop\test.ps1            offline checks, then live TLS to Are.na and S3
 #   .\desktop\test.ps1 -Offline   offline checks only
 #   .\desktop\test.ps1 -Account   also read the channel list of the account in arena-token.txt
-#   .\desktop\test.ps1 -Upload    also create a note and a photo block, in the private
-#                                 channel are.na-j2me-test only
+#   .\desktop\test.ps1 -Upload    also create a note, photo, recording and picture block,
+#                                 in the private channel are.na-j2me-test only
 param([switch]$Offline, [switch]$Account, [switch]$Upload)
 
 $ErrorActionPreference = 'Stop'
@@ -17,7 +17,8 @@ New-Item -ItemType Directory -Force $out | Out-Null
 # Left out: arena.app, arena.ui, arena.capture, arena.midlet and the classes that use
 # MIDP or JSR-75.
 $dirs = "$root\src\arena\tls", "$root\src\arena\net", "$root\src\arena\json",
-    "$root\src\arena\api", "$root\src\arena\sync", "$PSScriptRoot\src"
+    "$root\src\arena\api", "$root\src\arena\sync", "$root\src\arena\media",
+    "$PSScriptRoot\src"
 $sources = @(Get-ChildItem $dirs -Recurse -Filter *.java |
     Where-Object Name -ne 'MidpSocketTransport.java' | ForEach-Object FullName)
 $sources += 'Entropy', 'ChannelList', 'Account', 'BlobStore', 'Item', 'Outbox', 'Recents',
@@ -36,6 +37,7 @@ New-Item -ItemType Directory -Force $pki | Out-Null
 Invoke-Check 'server check tests' 'arena.desktop.ServerCheckTest', $pki
 Invoke-Check 'network tests' 'arena.desktop.NetTest'
 Invoke-Check 'data tests' 'arena.desktop.DataTest'
+Invoke-Check 'media tests' 'arena.desktop.MediaTest'
 Invoke-Check 'upload tests' 'arena.desktop.UploadTest'
 if (-not $Offline) {
     Invoke-Check 'TLS smoke test' 'arena.desktop.TlsSmoke'

@@ -66,6 +66,21 @@ There is no separate Back key. Activity menu key not recorded.
 - After exit and reopening, the list is there at once.
 - Refresh and Stop work.
 
+## Emulator recorder (Are.na 0.4.0, 2026-11-30)
+- `capture://audio?encoding=pcm&rate=8000&bits=16&channels=1` gives a WAV file at 8000 Hz in the SE emulator. The phone refuses that request (next section).
+
+## Are.na 0.4.0 (2026-11-30, reported by the user)
+- Voice and gallery work as intended. The review screen of a recording says 8000 Hz.
+
+## Recording requests (probe 0.5.0, 2026-11-30, from photos)
+- `audio.encodings`: `encoding=amr encoding=amr-nb encoding=pcm`, with no rates listed.
+- `capture://audio?encoding=pcm&rate=<r>&bits=16&channels=1` fails with "Failed to create player" for 8000, 11025, 16000, 22050, 32000, 44100 and 48000.
+- `capture://audio?encoding=pcm` gives 8000 Hz, 1 channel, 16 bit (3520 ms, 56364 bytes for a 4 s take).
+- Probe 0.5.1 (reported by the user): only one request asked to speak, all others failed again. Tried: `encoding=pcm` (first in the list), the same with `&rate=` 8000, 16000, 22050 and 44100 or with `&bits=16`, and `rate=16000` alone. So no way was found to choose the rate or size from Java.
+
+## Are.na 0.4.2 (2026-11-30, reported by the user)
+- Everything works, including upright gallery pictures and turning them.
+
 ## What the timings mean for the app
 - Keep the session open for a whole outbox flush: a new one costs 3.5-4.2 s, a request on an open one 0.4-0.8 s.
 - Generate the next X25519 key pair while idle (saves about 0.55 s per connection).

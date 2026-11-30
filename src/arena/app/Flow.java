@@ -2,6 +2,9 @@ package arena.app;
 
 import arena.api.Channel;
 import arena.capture.CameraFactory;
+import arena.capture.Sound;
+import arena.files.Gallery;
+import arena.files.Picture;
 import arena.store.ChannelList;
 import arena.store.Item;
 import arena.ui.Screen;
@@ -19,15 +22,20 @@ public final class Flow {
     public final Ui ui;
     private final Editor editor;
     private final CameraFactory cameras;
+    final Sound sound;
+    final Gallery gallery;
 
     /* Set while a new note is being typed. */
     private Timer autosave;
 
-    public Flow(App app, Ui ui, Editor editor, CameraFactory cameras) {
+    public Flow(App app, Ui ui, Editor editor, CameraFactory cameras, Sound sound,
+            Gallery gallery) {
         this.app = app;
         this.ui = ui;
         this.editor = editor;
         this.cameras = cameras;
+        this.sound = sound;
+        this.gallery = gallery;
         ui.setCameraAction(new Runnable() {
             public void run() {
                 camera();
@@ -42,10 +50,74 @@ public final class Flow {
         }
     }
 
-    /* A new photo is looked at before it is sent or thrown away. */
+    /** Opens the voice recorder. */
+    public void voice() {
+        ui.push(new VoiceScreen(this));
+    }
+
+    /** Opens the list of pictures on the phone. */
+    public void gallery() {
+        ui.push(new GalleryScreen(this));
+    }
+
+    /* A new capture is looked at before it is sent or thrown away. */
     void taken(Screen viewfinder, Item item) {
         app.uploader.warm();
-        ui.replace(viewfinder, new ReviewScreen(this, item, true));
+        ui.replace(viewfinder, new PhotoReviewScreen(this, item, ReviewScreen.CAPTURED));
+    }
+
+    void recorded(Screen recorder, Item item) {
+        app.uploader.warm();
+        ui.replace(recorder, new VoiceReviewScreen(this, item, ReviewScreen.CAPTURED));
+    }
+
+    /** Chooses channels for pictures from the gallery. Going back drops them. */
+    void choosePictures(Picture[] pictures) {
+        final Item[] items = drafts(pictures);
+        if (items == null) {
+            return;
+        }
+        app.uploader.warm();
+        ui.push(new PickerScreen(this, items, new Runnable() {
+            public void run() {
+                drop(items);
+            }
+        }));
+    }
+
+    /** @return false if there is no last send to repeat */
+    boolean sendPicturesAsLast(Picture[] pictures) {
+        if (lastChannels().length == 0) {
+            return false;
+        }
+        Item[] items = drafts(pictures);
+        if (items != null) {
+            sendAsLast(items);
+        }
+        return true;
+    }
+
+    /* A draft for each file, in the order given, or null if one cannot be kept. */
+    private Item[] drafts(Picture[] pictures) {
+        Item[] items = new Item[pictures.length];
+        try {
+            for (int i = 0; i < pictures.length; i++) {
+                items[i] = app.addFile(pictures[i].url, pictures[i].size, pictures[i].turn);
+            }
+            return items;
+        } catch (IOException e) {
+            drop(items);
+            problem("Not saved", e);
+            return null;
+        }
+    }
+
+    private void drop(Item[] items) {
+        for (int i = 0; i < items.length; i++) {
+            if (items[i] != null && items[i].state == Item.DRAFT) {
+                app.delete(items[i]);
+            }
+        }
     }
 
     void retake(Screen review, Item item) {
@@ -53,8 +125,15 @@ public final class Flow {
         ui.replace(review, new CameraScreen(this, cameras));
     }
 
-    void show(Item photo) {
-        ui.push(new ReviewScreen(this, photo, false));
+    void recordAgain(Screen review, Item item) {
+        app.delete(item);
+        ui.replace(review, new VoiceScreen(this));
+    }
+
+    void show(Item item) {
+        ui.push(item.kind == Item.VOICE
+                ? (Screen) new VoiceReviewScreen(this, item, ReviewScreen.STORED)
+                : new PhotoReviewScreen(this, item, ReviewScreen.STORED));
     }
 
     /**
@@ -140,19 +219,21 @@ public final class Flow {
      * @param back what going back does besides closing the picker, or null
      */
     void choose(Item item, Runnable back) {
-        ui.push(new PickerScreen(this, item, back));
+        ui.push(new PickerScreen(this, new Item[] {item}, back));
     }
 
     /** Sends and returns to the first screen. */
-    void send(Item item, long[] channels) {
-        // It can have started on its way while the channels were being chosen.
-        if (item.removed || item.maybeSent || app.uploader.sending() == item) {
-            ui.popToRoot();
-            ui.push(new MessageScreen("Not changed", "This capture is already being sent."));
-            return;
+    void send(Item[] items, long[] channels) {
+        for (int i = 0; i < items.length; i++) {
+            // It can have started on its way while the channels were being chosen.
+            if (items[i].removed || items[i].maybeSent || app.uploader.sending() == items[i]) {
+                ui.popToRoot();
+                ui.push(new MessageScreen("Not changed", "This capture is already being sent."));
+                return;
+            }
         }
         try {
-            app.send(item, channels);
+            app.send(items, channels);
             ui.popToRoot();
         } catch (IOException e) {
             problem("Not queued", e);
@@ -183,12 +264,12 @@ public final class Flow {
     }
 
     /** @return false if there is no last send to repeat */
-    boolean sendAsLast(Item item) {
+    boolean sendAsLast(Item[] items) {
         long[] last = lastChannels();
         if (last.length == 0) {
             return false;
         }
-        send(item, last);
+        send(items, last);
         return true;
     }
 

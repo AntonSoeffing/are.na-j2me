@@ -3,6 +3,8 @@ package arena.app;
 import arena.api.ArenaApi;
 import arena.api.Channel;
 import arena.api.User;
+import arena.files.PhoneFiles;
+import arena.media.Wav;
 import arena.net.Dialer;
 import arena.net.HttpClient;
 import arena.net.HttpStatusException;
@@ -23,6 +25,8 @@ import arena.tls.CertificateCache;
 import arena.tls.ServerCheckException;
 import arena.ui.Ui;
 import java.io.IOException;
+import java.util.Timer;
+import java.util.TimerTask;
 
 /**
  * The app's state and what can be done with it; the screens only show it.
@@ -44,6 +48,8 @@ public final class App implements Ui.KeyListener {
     private static final String HEX = "0123456789abcdef";
 
     private static final int RETRY_DELAY = 1000;
+    /** How long it is said that something has been sent. */
+    public static final int SENT_SHOWN = 5000;
 
     public final Entropy entropy;
     public final Outbox outbox;
@@ -61,6 +67,11 @@ public final class App implements Ui.KeyListener {
     private Recents recents = Recents.none();
     /* An index into PHOTO_SIZES; the largest until another is chosen. */
     private int photoSize = PHOTO_SIZES.length - 1;
+    /* Whether recordings keep all 16 bits; compressed until chosen otherwise. */
+    private boolean fullVoice;
+    /* Redraws when "sent" is due to go, and the sending it was last set for. */
+    private Timer timer;
+    private long timed;
 
     /**
      * @param certificates the cache the dialer's server check uses
@@ -77,9 +88,11 @@ public final class App implements Ui.KeyListener {
                 return uploadToken();
             }
         }, RETRY_DELAY);
+        uploader.setFiles(new PhoneFiles());
         uploader.setListener(new Runnable() {
             public void run() {
                 changed();
+                expireSent();
             }
         });
     }
@@ -104,6 +117,8 @@ public final class App implements Ui.KeyListener {
                     && settings[0] < PHOTO_SIZES.length) {
                 photoSize = settings[0];
             }
+            // Saved before 0.4.3, the settings end after the photo size.
+            fullVoice = settings != null && settings.length > 1 && settings[1] == 1;
             outbox.load();
         } catch (Exception e) {
             problem = "Storage error: " + e;
@@ -180,15 +195,31 @@ public final class App implements Ui.KeyListener {
         return outbox.add(newMark(), System.currentTimeMillis(), "", jpeg);
     }
 
-    /** Puts an item in line for these channels and starts sending. */
-    public void send(Item item, long[] channelIds) throws IOException {
-        outbox.queue(item, channelIds);
+    /**
+     * Keeps a recording as a draft in the outbox, compressed unless full quality
+     * is chosen.
+     */
+    public Item addVoice(byte[] wav) throws IOException {
+        return outbox.addVoice(newMark(), System.currentTimeMillis(),
+                isFullVoice() ? wav : Wav.compress(wav));
+    }
+
+    /** Keeps a draft in the outbox for a picture file on the phone. */
+    public Item addFile(String url, int size, int turn) throws IOException {
+        return outbox.addFile(newMark(), System.currentTimeMillis(), url, size, turn);
+    }
+
+    /** Puts items in line for these channels and starts sending. */
+    public void send(Item[] items, long[] channelIds) throws IOException {
+        for (int i = 0; i < items.length; i++) {
+            outbox.queue(items[i], channelIds);
+        }
         synchronized (this) {
             recents = recents.after(channelIds);
             try {
                 Records.write(RECENT_STORE, recents.encode());
             } catch (Exception ignored) {
-                // The item is safe; only the shortcut is lost.
+                // The items are safe; only the shortcut is lost.
             }
         }
         uploader.kick();
@@ -296,14 +327,40 @@ public final class App implements Ui.KeyListener {
 
     public synchronized void nextPhotoSize() {
         photoSize = (photoSize + 1) % PHOTO_SIZES.length;
+        saveSettings();
+    }
+
+    /** Whether recordings keep all 16 bits, at twice the size. */
+    public synchronized boolean isFullVoice() {
+        return fullVoice;
+    }
+
+    public synchronized void toggleVoiceQuality() {
+        fullVoice = !fullVoice;
+        saveSettings();
+    }
+
+    /* Call while synchronized. */
+    private void saveSettings() {
         try {
-            Records.write(SETTINGS_STORE, new byte[] {(byte) photoSize});
+            Records.write(SETTINGS_STORE,
+                    new byte[] {(byte) photoSize, (byte) (fullVoice ? 1 : 0)});
         } catch (Exception e) {
             problem = "Could not save the setting";
         }
     }
 
-    /** A few words about sending, for a title bar, or null if there is nothing. */
+    /** Whether something has been sent a moment ago. */
+    public boolean justSent() {
+        return uploader.sentCount() > 0
+                && System.currentTimeMillis() - uploader.sentAt() < SENT_SHOWN;
+    }
+
+    /**
+     * A few words about what is still to be sent, for a title bar, or null if
+     * there is nothing. That something has gone is not said here: on a screen
+     * for a new capture it would seem to be about that one.
+     */
     public String sendBadge() {
         if (uploader.sending() != null) {
             int percent = uploader.percent();
@@ -314,10 +371,7 @@ public final class App implements Ui.KeyListener {
             return queued + " queued";
         }
         int failed = outbox.count(Item.FAILED);
-        if (failed > 0) {
-            return failed + " failed";
-        }
-        return uploader.sentCount() > 0 ? "sent" : null;
+        return failed > 0 ? failed + " failed" : null;
     }
 
     /** One line about the outbox. */
@@ -352,8 +406,8 @@ public final class App implements Ui.KeyListener {
             s.append(s.length() > 0 ? ", " : "").append(drafts)
                     .append(drafts == 1 ? " draft" : " drafts");
         }
-        if (s.length() == 0 && uploader.sentCount() > 0) {
-            s.append(uploader.sentCount()).append(" sent");
+        if (s.length() == 0 && justSent()) {
+            s.append("Sent");
         }
         return s.toString();
     }
@@ -442,10 +496,32 @@ public final class App implements Ui.KeyListener {
 
     /** Saves what should outlive this run. */
     public void shutdown() {
+        synchronized (this) {
+            if (timer != null) {
+                timer.cancel();
+                timer = null;
+            }
+        }
         stopRefresh();
         uploader.stop();
         saveSeed();
         saveCertificates();
+    }
+
+    private synchronized void expireSent() {
+        long at = uploader.sentAt();
+        if (at == timed) {
+            return;
+        }
+        timed = at;
+        if (timer == null) {
+            timer = new Timer();
+        }
+        timer.schedule(new TimerTask() {
+            public void run() {
+                changed();
+            }
+        }, SENT_SHOWN + 100);
     }
 
     private synchronized String uploadToken() {

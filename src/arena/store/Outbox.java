@@ -16,7 +16,7 @@ public final class Outbox {
 
     /**
      * @param items where the items are described
-     * @param media where their photos are
+     * @param media where their photos and recordings are
      */
     public Outbox(BlobStore items, BlobStore media) {
         this.items = items;
@@ -40,10 +40,10 @@ public final class Outbox {
             }
         }
         if (!allRead) {
-            // Any photo may belong to what could not be read, so all stay.
+            // Any of these may belong to what could not be read, so all stay.
             return;
         }
-        // Photos left behind by an exit between two writes.
+        // Left behind by an exit between two writes.
         int[] photos = media.ids();
         for (int i = 0; i < photos.length; i++) {
             if (!used.containsKey(new Integer(photos[i]))) {
@@ -53,20 +53,49 @@ public final class Outbox {
     }
 
     /**
-     * Keeps a new capture as a draft.
+     * Keeps a new note or photo as a draft.
      *
      * @param photo the picture, or null for a note
      */
     public synchronized Item add(String mark, long now, String text, byte[] photo)
             throws IOException {
+        Item item = draft(photo != null ? Item.PHOTO : Item.NOTE, mark, now);
+        item.text = text;
+        return keep(item, photo);
+    }
+
+    /** Keeps a new recording as a draft. */
+    public synchronized Item addVoice(String mark, long now, byte[] wav) throws IOException {
+        return keep(draft(Item.VOICE, mark, now), wav);
+    }
+
+    /**
+     * Keeps a draft for a file, which stays where it is.
+     *
+     * @param turn quarters clockwise to turn it when it is sent
+     */
+    public synchronized Item addFile(String mark, long now, String url, int size, int turn)
+            throws IOException {
+        Item item = draft(Item.FILE, mark, now);
+        item.file = url;
+        item.size = size;
+        item.turn = turn;
+        return keep(item, null);
+    }
+
+    private static Item draft(int kind, String mark, long now) {
         Item item = new Item();
+        item.kind = kind;
         item.mark = mark;
         item.created = now;
-        item.text = text;
-        if (photo != null) {
-            item.kind = Item.PHOTO;
-            item.media = media.add(photo);
-            item.size = photo.length;
+        return item;
+    }
+
+    /* Stores a new item with its photo or recording, or neither. */
+    private Item keep(Item item, byte[] bytes) throws IOException {
+        if (bytes != null) {
+            item.media = media.add(bytes);
+            item.size = bytes.length;
         }
         boolean stored = false;
         try {
@@ -108,7 +137,7 @@ public final class Outbox {
         if (item.removed) {
             return;
         }
-        // The description goes first: a photo without one is cleared up later.
+        // The description goes first: what is left without one is cleared up later.
         items.delete(item.id);
         item.removed = true;
         list.removeElement(item);
@@ -117,9 +146,10 @@ public final class Outbox {
         }
     }
 
-    public synchronized byte[] photo(Item item) throws IOException {
+    /** The bytes of a photo or recording. */
+    public synchronized byte[] media(Item item) throws IOException {
         if (item.removed || item.media == 0) {
-            throw new IOException("The photo is gone");
+            throw new IOException("It is no longer stored");
         }
         return media.get(item.media);
     }

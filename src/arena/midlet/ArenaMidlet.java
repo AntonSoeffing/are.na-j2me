@@ -7,6 +7,8 @@ import arena.app.SetupScreen;
 import arena.capture.Camera;
 import arena.capture.CameraFactory;
 import arena.capture.MmapiCamera;
+import arena.capture.MmapiSound;
+import arena.files.Gallery;
 import arena.net.MidpSocketTransport;
 import arena.net.TlsDialer;
 import arena.net.TransportFactory;
@@ -55,7 +57,7 @@ public final class ArenaMidlet extends MIDlet {
             public Camera newCamera() {
                 return new MmapiCamera();
             }
-        });
+        }, new MmapiSound(), new Gallery(Gallery.phoneFolders()));
         ui.push(new HomeScreen(flow, new Runnable() {
             public void run() {
                 close();

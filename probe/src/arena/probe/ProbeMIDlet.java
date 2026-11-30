@@ -20,12 +20,14 @@ import javax.microedition.midlet.MIDlet;
 
 /**
  * Device probe: TLS with the server check, its timings, and the saved random
- * seed. Sends no credentials. All times are in milliseconds.
+ * seed; on request, what the microphone records. Sends no credentials. All times
+ * are in milliseconds.
  */
 public class ProbeMIDlet extends MIDlet implements CommandListener, Runnable {
     private final Command exit = new Command("Exit", Command.EXIT, 1);
     private final Command run = new Command("Run again", Command.SCREEN, 1);
     private final Command keys = new Command("Key codes", Command.SCREEN, 2);
+    private final Command record = new Command("Record test", Command.SCREEN, 1);
 
     private Form form;
     private Entropy entropy;
@@ -35,10 +37,11 @@ public class ProbeMIDlet extends MIDlet implements CommandListener, Runnable {
         if (form != null) {
             return;
         }
-        form = new Form("Arena Probe 0.4");
+        form = new Form("Arena Probe 0.5.1");
         form.addCommand(exit);
         form.addCommand(run);
         form.addCommand(keys);
+        form.addCommand(record);
         form.setCommandListener(this);
         Display.getDisplay(this).setCurrent(form);
         start();
@@ -57,6 +60,17 @@ public class ProbeMIDlet extends MIDlet implements CommandListener, Runnable {
             notifyDestroyed();
         } else if (c == run) {
             start();
+        } else if (c == record) {
+            if (running) {
+                line("wait for done");
+            } else {
+                running = true;
+                new Thread(new RecordTest(form, new Runnable() {
+                    public void run() {
+                        running = false;
+                    }
+                })).start();
+            }
         } else if (c == keys) {
             if (entropy != null) {
                 Display display = Display.getDisplay(this);

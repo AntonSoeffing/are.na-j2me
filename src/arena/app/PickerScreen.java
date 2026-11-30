@@ -12,7 +12,7 @@ import arena.ui.Theme;
 import javax.microedition.lcdui.Graphics;
 
 /**
- * Where a capture goes. Recently used channels come first, the ones of the last
+ * Where one capture, or several pictures, go. Recently used channels come first, the ones of the last
  * send already marked. With the keypad open, digits search the titles. The row
  * above the channels makes a new one.
  */
@@ -20,7 +20,7 @@ final class PickerScreen extends ListScreen {
     private static final int BOX = 11;
 
     private final Flow flow;
-    private final Item item;
+    private final Item[] items;
     private final Runnable back;
     private ChannelPick pick;
     /* The list the pick was made from, to notice a new one. */
@@ -28,9 +28,9 @@ final class PickerScreen extends ListScreen {
     /* Answer to the last key, shown instead of the hint. */
     private String notice;
 
-    PickerScreen(Flow flow, Item item, Runnable back) {
+    PickerScreen(Flow flow, Item[] items, Runnable back) {
         this.flow = flow;
-        this.item = item;
+        this.items = items;
         this.back = back;
     }
 
@@ -62,11 +62,13 @@ final class PickerScreen extends ListScreen {
         if (p.typed().length() > 0) {
             return p.size() > 0 ? "0 shows all, C deletes" : "No match. 0 shows all";
         }
+        // A title belongs to one capture.
+        String more = items.length > 1 ? items.length + " pictures" : "* title";
         if (p.markedCount() > 0) {
-            return "C unmarks all   * title";
+            return "C unmarks all   " + more;
         }
         int last = flow.lastChannels().length;
-        return (last > 0 ? "# same as last (" + last + ")   " : "keys search   ") + "* title";
+        return (last > 0 ? "# same as last (" + last + ")   " : "keys search   ") + more;
     }
 
     protected String emptyText() {
@@ -140,7 +142,7 @@ final class PickerScreen extends ListScreen {
         String typed = p.typed();
         if (key == Keys.SOFT_LEFT) {
             if (p.markedCount() > 0) {
-                flow.send(item, p.markedIds());
+                flow.send(items, p.markedIds());
             } else if (source == null) {
                 flow.app.refresh();
             }
@@ -158,11 +160,13 @@ final class PickerScreen extends ListScreen {
                 p.clearMarks();
             }
         } else if (key == '#') {
-            if (!flow.sendAsLast(item)) {
+            if (!flow.sendAsLast(items)) {
                 notice = "Nothing sent before";
             }
         } else if (key == '*') {
-            flow.editTitle(item);
+            if (items.length == 1) {
+                flow.editTitle(items[0]);
+            }
         } else if (key != Keys.CAMERA) {
             return super.key(key);
         }
@@ -196,7 +200,7 @@ final class PickerScreen extends ListScreen {
             Recents recents = flow.app.recents();
             ChannelPick next = new ChannelPick(list, recents, pick != null && source != null
                     ? pick.markedIds()
-                    : item.channels.length > 0 ? item.channels : recents.last);
+                    : items[0].channels.length > 0 ? items[0].channels : recents.last);
             if (pick != null) {
                 next.search(pick.typed());
             }
