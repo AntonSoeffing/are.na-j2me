@@ -65,5 +65,14 @@ There is no separate Back key. Activity menu key not recorded.
 - Generate the next X25519 key pair while idle (saves about 0.55 s per connection).
 - Consider connecting while the user is still capturing, so sending starts at once.
 
-## Server check and seed (probe 0.3.0, built 2026-11-30)
-Passes on the PC and in the emulator; not yet measured on the phone.
+## Server check and seed (probe 0.3.0, 2026-11-30, EDGE, two runs)
+| Host | key / tcp / tls (of which check), run 1 | run 2 | GETs run 1 | GETs run 2 |
+|---|---|---|---|---|
+| api.are.na | 598 / 784 / 4092 (821) | 605 / 591 / 2911 (812) | 868, 1815 | 826, 2367 |
+| s3.amazonaws.com | 544 / 765 / 10028 (843) | 621 / 711 / 3528 (811) | 2606 | 571 |
+| images.are.na | failed: "Couldn't read from socket" | 629 / 593 / 3435 (831) | - | 637 |
+
+- Server check: 0.81-0.84 s per new connection. Refusal test (no trusted issuers) passed in both runs.
+- Key presses counted to 32/32, and the app still showed 32/32 ready after a restart, so the saved seed persists on the phone.
+- Warm-up: 2212 ms, then 15327 ms.
+- New connections can fail or stall on EDGE, so uploads need retries. The second request on the api.are.na session was slow in both runs (cause unknown).
