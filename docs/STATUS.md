@@ -9,6 +9,17 @@ This work is on branch `m3-capture`, pushed but not merged: `master` stops at ap
 
 Build: the signed 0.3.0 is in `dist\` (not in git; `.\build.ps1` makes it again). The user installs it (see Deploy below) and sends photos.
 
+**First: give the phone the new root certificate.** The signing keys were replaced on 2026-11-30 ("Arena J2ME Root 2", see Two computers) and the phone does not have them yet. With them, the offline and `-Account` PC tests and the 95 emulator checks pass.
+- [ ] Copy `signing\phone\arena-ca2.cer` and `default_upgrade.xml` to `/tpa/preset/default` (flash mode and tool as in `device-notes.md`; A2Uploader is in `%USERPROFILE%\sync\temp\w910_dev\a2uploader`), reboot, and find the certificate in the phone's security settings. The old root can stay.
+- [ ] Send anything still in the 0.2.0 outbox before installing: with a new signer the phone may refuse the update or drop the app's data. If so, remove the old app, install again and import `arena-token.txt`.
+
+## Two computers
+The user works on this project from two PCs.
+- Pull at the start of a session. Before changing PCs, commit and push (when the user agrees).
+- Both PCs need the same `signing\` folder, or an update from one may not install over a build from the other. The current one has the keys of 2026-11-30.
+- [ ] Copy it to the other PC, replacing the older `signing\` there. Until then, do not put a build from that PC on the phone.
+- Each PC has its own `arena-token.txt`.
+
 On the phone:
 - [ ] No list of entries at start; token, channels and outbox kept over the update from 0.2.0.
 - [ ] Title bar text clear of the globe icon, also during an upload.
@@ -79,7 +90,9 @@ After that:
 - Deploy: USB mass storage, copy **both** `.jar` and `.jad` to `other` on the drive labelled `PHONE`, then open the `.jad` on the phone. If Windows will not eject, flush with `Write-VolumeCache` and unplug.
 - The user sends phone screen photos to `C:\Users\anton\Downloads\dump`.
 - Trusted issuers: `sh tools/make-pins.sh`.
+- New signing keys, only if every copy of `signing\` is lost: `.\tools\make-signing.ps1 -Name '<a name not yet on the phone>'`.
+- After installing the SE SDK, open a new terminal: the emulator needs a library folder that the installer adds to PATH.
 
 **Working agreements**
 - Commit or push only when asked. Remote: private `AntonSoeffing/are.na-j2me`.
-- Back up `signing\` outside git (not yet confirmed done).
+- Back up `signing\` outside git (the keys of 2026-11-30: not yet confirmed done).
