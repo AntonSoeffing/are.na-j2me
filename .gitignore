@@ -1,0 +1,13 @@
+# Private signing key and its password. Back these up outside git.
+signing/
+*.jks
+*.keystore
+*.pass
+
+# Are.na access tokens
+*token*.txt
+.env
+
+# Build output
+build/
+dist/

@@ -1,0 +1,69 @@
+# W910i device notes
+
+## Phone (Omnius Identify, 2026-11-30)
+DB3150 (A2), OTP CID 52, certificate colour RED, retail, firmware R1FA036 (Vodafone PT customisation, CDA 1201-6277 R19A).
+
+## Root certificate install (2026-11-30, done)
+1. Flash driver: Gordon's Gate. Flash mode: phone off, hold **C**, plug in the cable.
+2. A2Uploader "FileSystem tool" can read and write `/tpa/preset` on this phone.
+3. Backup of `/tpa/preset` and `/wizard`: `Documents\w910i-backup-2026-11-30`.
+4. Copied `signing/phone/arena-ca.cer` and `default_upgrade.xml` to `/tpa/preset/default`, then rebooted.
+5. Result: certificate listed in the phone's security settings and in `/tpa/preset/system/security/swim/java/cdf_trusted` (ThirdParty). The phone consumed the XML. Existing certificates were kept.
+
+## Gate: port 443 from a signed MIDlet (2026-11-30, passed)
+- `ArenaProbe.jad` + `.jar` copied over USB (mass storage) to phone memory `other`, installed by opening the JAD in the file manager. No HTTP hosting was needed.
+- `api.are.na:443`: open.
+- `s3.amazonaws.com:443`: open.
+- Not tested on the phone: whether an unsigned install is blocked.
+
+## Probe results (2026-11-30, EDGE, from photos of the screen)
+| Item | Value |
+|---|---|
+| Platform | SonyEricssonW910i/R1FA036, CLDC-1.1, MIDP-2.1 |
+| Socket permission (signed, default) | ask |
+| api.are.na open / first reply | 6136 / 6594 ms (first connection; may include the permission prompt and data attach) |
+| s3.amazonaws.com open / first reply | 552 / 21437 ms (the late reply is the server waiting on a non-TLS request) |
+| supports.audio.capture / video.capture | true / true |
+| audio.encodings | amr, amr-nb, pcm (no AAC listed) |
+| video.encodings | h263 176x144, h264 320x240 |
+| video.snapshot.encodings (those seen) | jpeg 640x480, 1280x960, 1600x1200 |
+| FileConnection | 1.0 |
+| fileconn.dir.photos | file:///c:/camera/ |
+| fileconn.dir.videos | file:///c:/videos/ |
+| fileconn.dir.recordings | file:///c:/music/ |
+| fileconn.dir.memorycard | file:///e:/ |
+| heap total / free | 1048576 / 897408 bytes (current heap, maximum not measured) |
+
+## Key codes (2026-11-30, full-screen Canvas, from a photo)
+| Key | Code | getKeyName |
+|---|---|---|
+| Up / Down / Left / Right | -1 / -2 / -3 / -4 | Up / Down / Left / Right |
+| Center | -5 | Fire |
+| Left soft / right soft | -6 / -7 | Left action / Right action |
+| C | -8 | C |
+| Volume (side) up / down | -36 / -37 | SideUp / SideDown |
+| Camera (side) | -24 | not recorded |
+| Slide closed | -44 | UNMAPPED |
+| Slide opened | -43 | UNMAPPED |
+| End (red) | not delivered | closes the app |
+
+There is no separate Back key. Activity menu key not recorded.
+
+## TLS timings (2026-11-30, probe 0.2.0, EDGE, one run)
+| Host | key (X25519 before connect) | tcp | tls | total new session | request on open session |
+|---|---|---|---|---|---|
+| api.are.na | 605 | 213 | 2701 | 3519 ms | 778, then 649 ms |
+| s3.amazonaws.com | 559 | 1603 | 2048 | 4210 ms | 422 ms |
+| images.are.na | 550 | 468 | 2540 | 3558 ms | 576 ms |
+
+- Entropy start-up 25 ms; first data connection (warm-up) 1784 ms.
+- AES-128-GCM encryption: 64 KB in 1023 ms, about 62 KB/s.
+- Heap: about 10432 KB could be allocated in 64 KB blocks; total heap then 13938 KB.
+
+## What the timings mean for the app
+- Keep the session open for a whole outbox flush: a new one costs 3.5-4.2 s, a request on an open one 0.4-0.8 s.
+- Generate the next X25519 key pair while idle (saves about 0.55 s per connection).
+- Consider connecting while the user is still capturing, so sending starts at once.
+
+## Server check and seed (probe 0.3.0, built 2026-11-30)
+Passes on the PC and in the emulator; not yet measured on the phone.
