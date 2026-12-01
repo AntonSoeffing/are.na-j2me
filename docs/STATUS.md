@@ -2,15 +2,14 @@
 
 Read with `PLAN.md` (design) and `device-notes.md` (measurements from the phone).
 
-## Next: merge `m5-browsing`, then M6
-M0 to M4 are done and in `master`. **M5 (browsing) and three rounds of feedback on it are on branch `m5-browsing`** as app **0.8.0**: tested on the PC and in the emulator, and **the user reported on 2026-12-01 that it works on the phone**. The branch is pushed and **not yet merged into `master`**; merge when the user asks.
+## Next: M6
+M0 to M5 are done and in `master`, as app **0.8.0**: tested on the PC and in the emulator, and **the user reported on 2026-12-01 that it works on the phone**. Start M6 on a new branch from `master`.
 
 The user flashed the phone on 2026-12-01 (debranding, done outside this project's work), which wipes it: the root certificate (`signing\phone\arena-ca2.cer` with `default_upgrade.xml`, see `device-notes.md`) and the app have to be there again. `device-notes.md` still describes the old firmware.
 
-**Reported after 0.7.0, not reproduced:** recording a memo with the storage full, it was not saved and a NullPointerException appeared on the home screen. The emulator handles full storage cleanly, so it is something the phone does. 0.8.0 turns whatever the record stores throw into ordinary errors, no longer lets one failed store at start-up drop the rest, catches errors in screens and shows where they happened ("Error in ..."), and keeps room free. Ask the user for the exact words if it shows again.
+**Reported after 0.7.0, not reproduced:** recording a memo with the storage full, it was not saved and a NullPointerException appeared on the home screen. The emulator handles full storage cleanly, so it is something the phone does. 0.8.0 turns whatever the record stores throw into ordinary errors, no longer lets one failed store at start-up drop the rest, catches errors in screens and shows where they happened ("Error in ..."), and keeps room free. Ask the user for the exact words if it shows again. The record store does overstate its room, by about 2.4 MB (`device-notes.md`), so the 0.7.0 cache, which went by that figure alone, could well have filled the storage. That does not show where the exception came from.
 
 Not reported yet; ask when convenient and record in `device-notes.md`:
-- About: "Free on the phone" and "Free for records" (whether they differ says if the record store overstates its room).
 - The permission question for reading files may come while browsing (free room is measured); "never ask again".
 - Record a memo with little room left. Captures after the cache has been cleared.
 - Tabs ("Network", "Connections 12"): nothing cut short. Outbox: the newest goes first.
@@ -66,7 +65,7 @@ The user works on this project from two PCs.
 - **0.4.3:**
   - Menu, "Voice quality": normal (mu-law, about 8 KB a second) or 16 bit (as recorded, twice that). The phone records at 8000 Hz either way. The setting is the second byte of the `settings` store.
 
-- **M5 (browsing), app 0.5.0** (branch `m5-browsing`):
+- **M5 (browsing), app 0.5.0:**
   - `app/ChannelsScreen`: T9 digit search, "Search blocks..." above the channels, centre opens a channel.
   - `app/ContentsScreen`: a grid of three columns for a channel (top of the channel first) or search results (`#` changes between best match and newest). 24 a page, the next one asked for as the end comes near. Channels inside open the same way. `*` tries failed pictures again.
   - `app/EntryScreen`: picture and words, up and down scroll, left and right go to the neighbouring blocks, "Connect", `#` as last time.
@@ -74,7 +73,7 @@ The user works on this project from two PCs.
   - A channel chosen from a server search is stored in the channel list, marked `found`, and survives refreshes while it is among the 8 recent ones.
   - `sync/Loader` (one thread, a connection per host, closed after 60 s unused) runs twice, for pages and for pictures. `sync/Feed`, `sync/PictureTask`, `sync/ChannelSearch` need no MIDP and are tested on the PC. 1 MB of picture files is cached in memory.
 
-- **0.6.0** (feedback on 0.5.0, same branch):
+- **0.6.0** (feedback on 0.5.0):
   - **Cache:** `sync/Cache` is 2 MB in memory over `store/DiskCache` in RMS (stores `cache`, `cachelist`). It holds picture files and channel pages. A channel seen before shows at once; its first page is then checked, and further cached pages are used only if it is unchanged (`sync/Feed`). `0` in a grid reloads. Cleared with the token, from the menu, and when a capture finds no room.
   - **Block view:** a square holds the picture or words (words scroll inside it), the rest is below.
   - **Zoom:** `1` and `3` in a grid, 1 to 3 columns, remembered (third byte of `settings`).
@@ -83,7 +82,7 @@ The user works on this project from two PCs.
   - **Connections:** the picker for a block marks the channels it is in (`sync/Connections`, `filter=OWN`). Unmarking removes, after a question. The outbox item (version 5) adds first, then removes. Nothing changes before "Apply"; `C` reverts.
   - **Tabs:** `app/ChannelTabsScreen` is the base of the picker and the channel list. Network lists followed channels without words (`scope=following`, newest change first). The old "Search Are.na..." row and screen are gone.
 
-- **0.7.0** (feedback on 0.6.0, same branch):
+- **0.7.0** (feedback on 0.6.0):
   - **Sizes from the server:** `api/PictureAddress` asks `images.are.na` for the size shown (grid cell, or the square). A refused address falls back to the one Are.na offered.
   - **GIFs:** still in grids (first frame as JPEG); animated only in the block view, at 160 px and 64 colours. `app/Animator` keeps up to 2 MB of frames, so a short one is decoded once. Only the square is redrawn per frame.
   - **Block view:** below the square, tabs "Info" and "Connections" (all channels the block is in; centre opens one). Down moves to the tabs, then through the channels.
@@ -91,7 +90,7 @@ The user works on this project from two PCs.
   - **Centred layouts**; `C` on "Network" or "All" clears the search words.
   - **Dark mode:** menu "Theme", Are.na's colours, kept as the fourth byte of `settings`. `ui/Theme` colours are no longer constants. Emoji pictures have transparency.
 
-- **0.8.0** (same branch):
+- **0.8.0:**
   - **Cache limit:** menu "Cache limit": off, 512 KB, 1 MB (to begin with), 2 MB, 4 MB; fifth byte of `settings`. Whatever the limit, 2 MB of the phone's memory stay free (`store/DiskCache.RESERVE`, measured with JSR-75 `availableSize`), and at most half of what the record store offers is used. A cache that has to go deletes its record stores, as deleted records may keep their room. The photo store is deleted when the outbox empties.
   - **Full storage:** `RmsBlobStore`, `Records` and `SeedStore` turn run-time exceptions into their usual ones; reading never creates a store. A recording that does not fit in 16 bit is tried again at half the size.
   - **Screens cannot crash the app:** `ui/Ui` catches what they throw and shows it. The emulator test fails if that happens anywhere.

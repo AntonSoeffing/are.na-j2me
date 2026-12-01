@@ -127,3 +127,12 @@ There is no separate Back key. Activity menu key not recorded.
 
 ## Are.na 0.3.1 (2026-11-30, reported by the user)
 - Photos at 1600x1200, "Taking picture..." as a soft key label, C unmarking all channels and volume paging in lists work.
+
+## Free room (Are.na 0.8.0, 2026-12-01, after that day's flash, from About)
+| Reported | Value |
+|---|---|
+| Free in the phone's memory (JSR-75 `availableSize`) | 27420 KB |
+| Free for records (`RecordStore.getSizeAvailable`) | 29816 KB |
+
+- The record store offers 2396 KB more than the memory has free. With 2.6 MB really free, as on 2026-11-30, a margin like that would nearly double it, so go by `availableSize`. The two have only been compared with the phone nearly empty.
+- After the flash the USB drive was 28.7 MB in all (31.6 MB before).
