@@ -1,0 +1,8 @@
+// A Worker that only runs on this PC, for worker/quality-test.js. It passes a
+// recording on to Workers AI with the account Wrangler is signed in to.
+{
+  "name": "arena-transcribe-quality",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-01",
+  "ai": { "binding": "AI", "remote": true }
+}
