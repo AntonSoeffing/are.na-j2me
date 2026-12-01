@@ -1,21 +1,29 @@
 package arena.app;
 
+import arena.api.ArenaApi;
 import arena.api.Channel;
 import arena.store.ChannelList;
+import arena.store.Keypad;
 import arena.ui.Keys;
-import arena.ui.ListScreen;
-import arena.ui.Text;
 import arena.ui.Theme;
+import java.util.Vector;
 import javax.microedition.lcdui.Graphics;
 
-/** The cached channels, recently changed first. */
-public final class ChannelsScreen extends ListScreen {
-    private final App app;
-    /* The list on screen, to keep the selection when a new one arrives. */
-    private ChannelList shown;
+/**
+ * Channels to look into: one's own, recently changed first, and those found on
+ * the server. Each tab can search the blocks of its part of Are.na too.
+ */
+public final class ChannelsScreen extends ChannelTabsScreen {
+    private static final String BLOCKS = "Search blocks...";
 
-    public ChannelsScreen(App app) {
-        this.app = app;
+    /* The list and the digits the channels were picked from. */
+    private ChannelList source;
+    private String applied = "";
+    /* Channel objects of the stored list that match. */
+    private Vector matching = new Vector();
+
+    public ChannelsScreen(Flow flow) {
+        super(flow, false);
     }
 
     public String title() {
@@ -23,54 +31,65 @@ public final class ChannelsScreen extends ListScreen {
     }
 
     protected String badge() {
+        if (typed().length() > 0) {
+            return "search " + typed();
+        }
+        String sending = app.sendBadge();
         ChannelList list = app.channels();
-        return list == null ? null : String.valueOf(list.size());
+        return sending != null ? sending
+                : isMine() && list != null ? String.valueOf(list.size()) : null;
     }
 
     protected String leftLabel() {
-        return app.isRefreshing() ? "Stop" : "Refresh";
+        return !isMine() ? null : app.isRefreshing() ? "Stop" : "Refresh";
     }
 
-    protected String footer() {
+    String mineFooter() {
         return app.status();
+    }
+
+    String serverFooter() {
+        return "Left, right: where to search";
     }
 
     protected String emptyText() {
         return app.isRefreshing() ? "Fetching your channels..." : "No channels to show.";
     }
 
-    protected int count() {
-        ChannelList list = latest();
-        return list == null ? 0 : list.size();
-    }
-
-    protected void paintRow(Graphics g, int index, int width, int height) {
-        if (index >= shown.size()) {
-            return;
+    Vector mineRows() {
+        update();
+        Vector rows = new Vector();
+        if (app.account() != null) {
+            rows.addElement(BLOCKS);
         }
-        Channel c = shown.get(index);
-        String number = String.valueOf(c.contents);
-        int y = (height - Theme.MEDIUM.getHeight()) / 2;
-        g.setColor(color(c));
-        g.drawString(Text.fit(c.title, Theme.MEDIUM,
-                width - Theme.SMALL.stringWidth(number) - 3 * Theme.MARGIN),
-                Theme.MARGIN, y, Graphics.TOP | Graphics.LEFT);
-        g.setFont(Theme.SMALL);
-        g.setColor(Theme.MUTED);
-        g.drawString(number, width - Theme.MARGIN, (height - Theme.SMALL.getHeight()) / 2,
-                Graphics.TOP | Graphics.RIGHT);
+        for (int i = 0; i < matching.size(); i++) {
+            rows.addElement(matching.elementAt(i));
+        }
+        return rows;
     }
 
-    protected void chosen(int index) {
-        Channel c = shown.get(index);
-        String kind = c.visibility == Channel.OPEN ? "Open"
-                : c.visibility == Channel.CLOSED ? "Closed" : "Private";
-        ui().push(new MessageScreen(c.title, c.title + "\n\n" + kind + " channel, "
-                + c.contents + " items.\n\nOpening channels is not in this version yet."));
+    Vector serverActions() {
+        Vector actions = super.serverActions();
+        actions.addElement(BLOCKS);
+        return actions;
+    }
+
+    void paintChannel(Graphics g, Channel c, int width, int height) {
+        Parts.channel(g, c, 0, width, height);
+    }
+
+    void picked(Channel channel) {
+        flow.browse(channel);
+    }
+
+    void action(String action) {
+        flow.searchBlocks(tab());
     }
 
     protected boolean key(int key) {
-        if (key == Keys.SOFT_LEFT) {
+        update();
+        if (key == Keys.SOFT_LEFT && isMine()) {
+            notice = null;
             if (app.isRefreshing()) {
                 app.stopRefresh();
             } else {
@@ -81,24 +100,48 @@ public final class ChannelsScreen extends ListScreen {
         return super.key(key);
     }
 
-    private ChannelList latest() {
-        ChannelList list = app.channels();
-        if (list != shown) {
-            if (list != null && shown != null && selected < shown.size()) {
-                long id = shown.get(selected).id;
-                for (int i = 0; i < list.size(); i++) {
-                    if (list.get(i).id == id) {
-                        selected = i;
-                        break;
-                    }
-                }
-            }
-            shown = list;
-        }
-        return list;
+    protected void shown() {
+        app.refreshIfStale();
+        super.shown();
     }
 
-    private static int color(Channel c) {
+    void searched(String digits) {
+        update();
+    }
+
+    /* Picks the channels again if the list or the digits have changed. */
+    private synchronized void update() {
+        ChannelList list = app.channels();
+        String digits = isMine() ? typed() : "";
+        if (list == source && digits.equals(applied)) {
+            return;
+        }
+        // To stay on the same channel when a new list arrives.
+        int extra = app.account() != null ? 1 : 0;
+        int row = selected - extra;
+        Channel kept = isMine() && list != source && row >= 0 && row < matching.size()
+                ? (Channel) matching.elementAt(row) : null;
+        boolean first = source == null;
+        source = list;
+        applied = digits;
+        Vector found = new Vector();
+        for (int i = 0; list != null && i < list.size(); i++) {
+            Channel c = list.get(i);
+            if (digits.length() == 0 || Keypad.matches(Keypad.keys(c.title), digits)) {
+                found.addElement(c);
+                if (kept != null && c.id == kept.id) {
+                    selected = extra + found.size() - 1;
+                }
+            }
+        }
+        matching = found;
+        if (first && list != null && isMine()) {
+            // The first channel, which is what is most often wanted.
+            selected = extra;
+        }
+    }
+
+    static int color(Channel c) {
         if (c.visibility == Channel.OPEN) {
             return Theme.OPEN;
         }

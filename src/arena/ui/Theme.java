@@ -2,16 +2,40 @@ package arena.ui;
 
 import javax.microedition.lcdui.Font;
 
-/** Colours and fonts: black on white, as on Are.na. */
+/**
+ * Colours and fonts, light or dark as on Are.na. The colours change with the
+ * theme, so whatever keeps one has to be made again after that.
+ */
 public final class Theme {
-    public static final int BACKGROUND = 0xffffff;
-    public static final int TEXT = 0x000000;
-    public static final int MUTED = 0x767676;
-    public static final int LINE = 0xd6d6d6;
-    public static final int HIGHLIGHT = 0xe8e8e8;
+    public static int BACKGROUND;
+    public static int TEXT;
+    public static int MUTED;
+    public static int LINE;
+    public static int HIGHLIGHT;
     /* Are.na's colours for open and private channels. */
-    public static final int OPEN = 0x17802b;
-    public static final int PRIVATE = 0xb60202;
+    public static int OPEN;
+    public static int PRIVATE;
+
+    private static boolean dark;
+
+    static {
+        setDark(false);
+    }
+
+    public static boolean isDark() {
+        return dark;
+    }
+
+    public static void setDark(boolean on) {
+        dark = on;
+        BACKGROUND = on ? 0x000000 : 0xffffff;
+        TEXT = on ? 0xe5e5e5 : 0x000000;
+        MUTED = on ? 0x999999 : 0x767676;
+        LINE = on ? 0x333333 : 0xd6d6d6;
+        HIGHLIGHT = on ? 0x2a2a2a : 0xe8e8e8;
+        OPEN = on ? 0x98dc89 : 0x17802b;
+        PRIVATE = on ? 0xeb6864 : 0xb60202;
+    }
 
     public static final int MARGIN = 6;
     /*

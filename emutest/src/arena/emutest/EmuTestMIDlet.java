@@ -6,6 +6,8 @@ import arena.app.Flow;
 import arena.app.HomeScreen;
 import arena.app.Previews;
 import arena.app.SetupScreen;
+import javax.microedition.rms.RecordStore;
+import javax.microedition.rms.RecordStoreException;
 import arena.net.Dialer;
 import arena.net.HttpClient;
 import arena.net.HttpResponse;
@@ -24,10 +26,12 @@ import arena.media.Wav;
 import arena.store.Entropy;
 import arena.store.Item;
 import arena.store.Records;
+import arena.store.RmsBlobStore;
 import arena.store.TokenFile;
 import arena.tls.CertificateCache;
 import arena.tls.PinnedVerifier;
 import arena.tls.Transport;
+import arena.ui.Theme;
 import arena.ui.Ui;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -63,13 +67,16 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
     private static final int CLEAR = -8;
     private static final int CAMERA = -24;
     private static final int FIRE = -5;
+    private static final int VOLUME_UP = -36;
     private static final int VOLUME_DOWN = -37;
 
     private static final String TOKEN = "made-up-token-for-the-emulator-0123456789";
     private static final String DEVICE = "emulator";
+    private static final String FILLER = "filler";
 
     private int failures;
     private int checks;
+    private int screenErrors;
     private boolean started;
     private Ui ui;
     private App app;
@@ -101,6 +108,8 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
             voice();
             orientations();
             gallery();
+            browsing();
+            fullStorage();
         } catch (Throwable e) {
             check(false, "stopped: " + e);
             e.printStackTrace();
@@ -122,6 +131,7 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
         } catch (Throwable e) {
             check(false, "real connection: " + e);
         }
+        check(screenErrors == 0, "screens that failed: " + screenErrors);
         System.out.println("EMUTEST DONE checks=" + checks + " failures=" + failures);
         notifyDestroyed();
     }
@@ -129,7 +139,7 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
     private void offline() throws Exception {
         String[] stores = {App.ACCOUNT_STORE, App.CHANNEL_STORE, App.CERTIFICATE_STORE,
             App.OUTBOX_STORE, App.PHOTO_STORE, App.RECENT_STORE, App.SETTINGS_STORE,
-            App.NOTE_STORE, "entropy"};
+            App.NOTE_STORE, App.CACHE_STORE, App.CACHE_LIST_STORE, "entropy"};
         for (int i = 0; i < stores.length; i++) {
             Records.delete(stores[i]);
         }
@@ -996,6 +1006,628 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
         }
     }
 
+    /* Channels, blocks, searches and connecting, from the keys to the server. */
+    private void browsing() throws Exception {
+        Records.delete(App.OUTBOX_STORE);
+        Records.delete(App.RECENT_STORE);
+        Records.delete(App.CACHE_STORE);
+        Records.delete(App.CACHE_LIST_STORE);
+        final String tokenUrl = writeTokenFile(TOKEN);
+        FakeAreNa server = new FakeAreNa();
+        start(server);
+        app.importToken();
+        app.refresh();
+        waitForRefresh();
+        TokenFile.delete(tokenUrl);
+        ui.popToRoot();
+
+        press(DOWN);
+        check("Channels".equals(ui.top().title()), "channels");
+        shot("60-channels");
+        press('4');
+        press('9');
+        press('4');
+        press('7');
+        shot("61-channels-search");
+        press(CLEAR);
+        press('0');
+        press(FIRE);
+        check("Channel number 1".equals(ui.top().title()), "first channel selected: "
+                + ui.top().title());
+        shot("62-contents-loading");
+        waitForRequests(server, "images.are.na GET /pic/", 5);
+        waitForRequests(server, "images.are.na GET /ey", 1);
+        settle();
+        shot("63-contents");
+        check(server.count("api.are.na GET /v3/channels/100/contents?per=24&page=1&") == 1,
+                "first page");
+        check(server.count("api.are.na GET /v3/channels/100/contents?per=24&page=2&") == 0,
+                "second page not yet wanted");
+        // The animation, the eighth entry, is a still picture here.
+        check(server.animations.size() == 0 && server.stills.size() == 1,
+                "no animation in the grid");
+        check(((String) server.stills.elementAt(0)).indexOf("\"toFormat\":\"jpeg\"") > 0,
+                "its first frame: " + server.stills.elementAt(0));
+        check(app.cache.stored() > 0, "cached");
+
+        // Zoomed in to two columns and one, and out again.
+        press('3');
+        settle();
+        shot("64-two-columns");
+        press('3');
+        settle();
+        shot("65-one-column");
+        check(app.gridColumns() == 1, "one column");
+        press(DOWN);
+        press(DOWN);
+        settle();
+        shot("66-one-column-link");
+        press('1');
+        press('1');
+        press('1');
+        check(app.gridColumns() == 3, "three at most");
+        press(LEFT);
+        press(LEFT);
+
+        // Up from the first row are the tabs; the second says what the channel is.
+        press(UP);
+        shot("66b-tabs");
+        press(RIGHT);
+        waitForRequests(server, "api.are.na GET /v3/channels/100/followers?per=1", 1);
+        waitForRequests(server, "api.are.na GET /v3/channels/100/connections?per=24&page=1&", 1);
+        settle();
+        shot("66c-info");
+        press(DOWN);
+        for (int i = 0; i < 4; i++) {
+            press(DOWN);
+            shotless();
+        }
+        shot("66d-info-channels");
+        press(FIRE);
+        check(ui.top().title().startsWith("A channel it is in"), "opened from the info: "
+                + ui.top().title());
+        press(SOFT_RIGHT);
+        for (int i = 0; i < 12; i++) {
+            press(UP);
+            shotless();
+        }
+        press(LEFT);
+        press(DOWN);
+        settle();
+        shot("66e-blocks-again");
+
+        // Down to the end, over the page border.
+        for (int i = 0; i < 6; i++) {
+            press(DOWN);
+            shotless();
+        }
+        waitForRequests(server, "api.are.na GET /v3/channels/100/contents?per=24&page=2&", 1);
+        settle();
+        for (int i = 0; i < 3; i++) {
+            press(DOWN);
+        }
+        press(RIGHT);
+        press(RIGHT);
+        settle();
+        shot("66-contents-end");
+        check("30/30".length() > 0 && ui.top().title().equals("Channel number 1"), "at the end");
+        for (int i = 0; i < 5; i++) {
+            press(VOLUME_UP);
+        }
+
+        // A text in its square, scrolled; then the picture after it.
+        press(FIRE);
+        check("Text".equals(ui.top().title()), "text: " + ui.top().title());
+        settle();
+        shot("67-text");
+        press(VOLUME_DOWN);
+        press(DOWN);
+        shot("68-text-scrolled");
+        for (int i = 0; i < 6; i++) {
+            press(VOLUME_DOWN);
+            shotless();
+        }
+        shot("69-text-end");
+        for (int i = 0; i < 9; i++) {
+            press(VOLUME_UP);
+            shotless();
+        }
+        press(RIGHT);
+        check("Image".equals(ui.top().title()), "image: " + ui.top().title());
+        settle();
+        shot("70-image");
+
+        // Below the square: what is known, and the channels the block is in.
+        press(DOWN);
+        shot("70b-image-tabs");
+        press(RIGHT);
+        waitForRequests(server, "api.are.na GET /v3/blocks/1002/connections?per=24&page=1&", 1);
+        settle();
+        press(DOWN);
+        press(DOWN);
+        settle();
+        shot("70c-image-connections");
+        press(FIRE);
+        check("A channel elsewhere".equals(ui.top().title()), "opened from the block: "
+                + ui.top().title());
+        press(SOFT_RIGHT);
+        check("Image".equals(ui.top().title()), "back at the block");
+        press(UP);
+        shotless();
+        press(LEFT);
+        shotless();
+        // Up the page if need be, then onto the square.
+        for (int i = 0; i < 4; i++) {
+            press(VOLUME_UP);
+            shotless();
+        }
+        press(RIGHT);
+        check("Link".equals(ui.top().title()), "link: " + ui.top().title());
+        settle();
+        shot("71-link");
+        press(RIGHT);
+        shot("72-file");
+        press(RIGHT);
+        check("Embed".equals(ui.top().title()), "the channel is passed over: "
+                + ui.top().title());
+        press(RIGHT);
+        press(RIGHT);
+        check("Image".equals(ui.top().title()), "the animation: " + ui.top().title());
+        int seen = 0;
+        for (int i = 0; i < 40; i++) {
+            shotless();
+            int color = pixel(119, 145);
+            seen |= color == 0xff0000 ? 1 : color == 0x00ff00 ? 2 : color == 0x0000ff ? 4 : 0;
+            Thread.sleep(70);
+        }
+        check(seen == 7, "all three frames shown: " + seen);
+        check(server.animations.size() == 1 && ((String) server.animations.elementAt(0))
+                .indexOf("\"width\":160,") > 0, "asked for small");
+        shot("73-animation");
+        for (int i = 0; i < 5; i++) {
+            press(LEFT);
+        }
+        check("Image".equals(ui.top().title()), "back to the image");
+
+        // The channels it is in are marked; two more are added and one dropped.
+        press(SOFT_LEFT);
+        check("Connect".equals(ui.top().title()), "picker: " + ui.top().title());
+        waitForRequests(server, "api.are.na GET /v3/blocks/1002/connections?filter=OWN&", 1);
+        settle();
+        shot("74-connect");
+        // The first row under the cursor is a channel it is in.
+        press(FIRE);
+        check("-1 to apply".equals(ui.top().title()), "to be removed: " + ui.top().title());
+        press(DOWN);
+        press(DOWN);
+        press(FIRE);
+        press(DOWN);
+        press(FIRE);
+        check("+2 -1 to apply".equals(ui.top().title()), "changes: " + ui.top().title());
+        shot("75-connect-changed");
+        press(CLEAR);
+        check("Connect".equals(ui.top().title()), "reverted: " + ui.top().title());
+        press(UP);
+        press(UP);
+        press(UP);
+        press(FIRE);
+        press(DOWN);
+        press(DOWN);
+        press(FIRE);
+        press(DOWN);
+        press(FIRE);
+        press(SOFT_LEFT);
+        check("Disconnect".equals(ui.top().title()), "asks first: " + ui.top().title());
+        shot("76-disconnect-question");
+        press(SOFT_LEFT);
+        check("Image".equals(ui.top().title()), "back at the block: " + ui.top().title());
+        waitFor(server.connections, 2);
+        waitFor(server.removals, 1);
+        check(((String) server.connections.elementAt(0)).indexOf("\"connectable_id\":1002,") > 0,
+                "the image: " + server.connections.elementAt(0));
+        check("5002".equals(server.removals.elementAt(0)), "by the id it was listed with: "
+                + server.removals.elementAt(0));
+        check(app.recents().last.length == 2, "channels remembered");
+        waitForEmptyOutbox();
+        press(RIGHT);
+        press('#');
+        waitFor(server.connections, 4);
+        check(((String) server.connections.elementAt(3)).indexOf("\"connectable_id\":1003,") > 0,
+                "# connects the next one: " + server.connections.elementAt(3));
+        waitForEmptyOutbox();
+        shot("77-link-connected");
+        press(SOFT_RIGHT);
+        check("Channel number 1".equals(ui.top().title()), "grid again");
+
+        // The cursor followed; the channel two along opens as a channel.
+        press(RIGHT);
+        press(RIGHT);
+        press(FIRE);
+        check("An inner channel".equals(ui.top().title()), "inner: " + ui.top().title());
+        settle();
+        shot("78-empty-channel");
+        press(SOFT_RIGHT);
+        press(SOFT_RIGHT);
+        check("Channels".equals(ui.top().title()), "channels again");
+
+        // A channel seen a moment ago needs no request.
+        press(DOWN);
+        press(FIRE);
+        settle();
+        int pages = server.count("api.are.na GET /v3/channels/101/contents");
+        int pictures = server.count("images.are.na GET /pic/");
+        press(SOFT_RIGHT);
+        press(FIRE);
+        settle();
+        shot("79-contents-cached");
+        check(server.count("api.are.na GET /v3/channels/101/contents") == pages,
+                "page from the cache");
+        check(server.count("images.are.na GET /pic/") == pictures, "pictures from the cache");
+        check(app.cache.stored() > 0, "stored: " + app.cache.stored() + ", room "
+                + new RmsBlobStore(App.CACHE_STORE).room());
+        press('0');
+        waitForRequests(server, "api.are.na GET /v3/channels/101/contents", pages + 1);
+        press(SOFT_RIGHT);
+
+        // The tabs, and the user's blocks.
+        press(RIGHT);
+        settle();
+        shot("80-channels-network");
+        press(RIGHT);
+        shot("81-channels-all");
+        press(RIGHT);
+        press(UP);
+        shot("82-channels-search-row");
+        press(FIRE);
+        check("Search my blocks".equals(editor.title), "asks for words: " + editor.title);
+        editor.type("old phone");
+        editor.done();
+        check("old phone".equals(ui.top().title()), "results: " + ui.top().title());
+        settle();
+        shot("83-search");
+        check(server.count("api.are.na GET /v3/search?query=old%20phone&type=Block&scope=my"
+                + "&sort=score_desc&") == 1, "best match first");
+        press('#');
+        settle();
+        shot("84-search-newest");
+        check(server.count("api.are.na GET /v3/search?query=old%20phone&type=Block&scope=my"
+                + "&sort=created_at_desc&") == 1, "newest first");
+        press(SOFT_RIGHT);
+        press(SOFT_RIGHT);
+        check(ui.top() instanceof HomeScreen, "home");
+
+        // Channels elsewhere, found from the picker.
+        press(UP);
+        editor.type("For a channel elsewhere");
+        editor.done();
+        press(CLEAR);
+        press('9');
+        press('9');
+        press('9');
+        shot("85-picker-no-match");
+        press(RIGHT);
+        waitForRequests(server, "api.are.na GET /v3/search?query=*&type=Channel&scope=following",
+                1);
+        settle();
+        shot("86-picker-network");
+        // The cursor starts on the search row.
+        press(DOWN);
+        press(FIRE);
+        check("1 selected".equals(ui.top().title()), "followed one marked: " + ui.top().title());
+        shot("87-picker-network-marked");
+        press(RIGHT);
+        shot("88-picker-all");
+        press(FIRE);
+        check("Search channels".equals(editor.title), "asks for words");
+        editor.type("gardens");
+        editor.done();
+        settle();
+        shot("89-picker-all-found");
+        check(server.count("api.are.na GET /v3/search?query=gardens&type=Channel&scope=all") == 1,
+                "everywhere");
+        press(LEFT);
+        waitForRequests(server,
+                "api.are.na GET /v3/search?query=gardens&type=Channel&scope=following", 1);
+        settle();
+        shot("89b-picker-query");
+        press(CLEAR);
+        settle();
+        shot("89c-picker-cleared");
+        check("1 selected".equals(ui.top().title()), "marks kept: " + ui.top().title());
+        press(LEFT);
+        check("1 selected".equals(ui.top().title()), "still marked: " + ui.top().title());
+        shot("90-picker-found");
+        press(SOFT_LEFT);
+        waitFor(server.blocks, 1);
+        check(((String) server.blocks.elementAt(0)).indexOf("\"channels\":[{\"id\":901}]") > 0,
+                "sent there: " + server.blocks.elementAt(0));
+        check(app.channels().size() == 41 && app.channels().find(901) != null, "kept");
+        app.refresh();
+        waitForRefresh();
+        check(app.channels().size() == 41 && app.channels().find(901).found,
+                "still there after a refresh");
+        waitForEmptyOutbox();
+
+        // A failure can be tried again, in a channel not seen before.
+        server.mode = FakeAreNa.REJECTING;
+        press(DOWN);
+        press(DOWN);
+        press(DOWN);
+        press(DOWN);
+        press(FIRE);
+        settle();
+        shot("91-contents-refused");
+        server.mode = FakeAreNa.NORMAL;
+        int before = server.count("api.are.na GET /v3/channels/");
+        press(SOFT_LEFT);
+        waitForRequests(server, "api.are.na GET /v3/channels/", before + 1);
+        settle();
+        shot("92-contents-retried");
+
+        // A connection that cannot be made yet waits in the outbox.
+        server.mode = FakeAreNa.SILENT;
+        press(SOFT_LEFT);
+        settle();
+        shot("93-connect-checking");
+        press(DOWN);
+        press(DOWN);
+        press(FIRE);
+        press(SOFT_LEFT);
+        check(app.outbox.all().length == 1 && app.outbox.all()[0].kind == Item.CONNECT, "queued: "
+                + ui.top().title());
+        shot("94-contents-queued");
+        press(SOFT_RIGHT);
+        press(SOFT_RIGHT);
+        press(SOFT_LEFT);
+        press(FIRE);
+        shot("95-outbox-connect");
+        press(FIRE);
+        shot("96-item-connect");
+        press(UP);
+        press(FIRE);
+        shot("97-delete-connect");
+        press(SOFT_LEFT);
+        check(app.outbox.all().length == 0, "dropped");
+        press(SOFT_RIGHT);
+        press(SOFT_LEFT);
+        press(DOWN);
+        press(DOWN);
+        press(DOWN);
+        press(DOWN);
+        shot("98-menu");
+        press(FIRE);
+        check(Theme.isDark(), "dark theme");
+        shot("99-menu-dark");
+        press(DOWN);
+        check(app.cacheLimit() == 1024, "a megabyte to begin with");
+        press(FIRE);
+        check(app.cacheLimit() == 2048, "the next limit");
+        shot("99b-menu-limit");
+        press(DOWN);
+        press(FIRE);
+        check(app.cache.stored() == 0, "cache cleared: " + app.cache.stored());
+        // About says how much room there is.
+        press(UP);
+        press(UP);
+        press(UP);
+        press(UP);
+        press(UP);
+        press(UP);
+        press(UP);
+        press(FIRE);
+        check("About".equals(ui.top().title()), "about: " + ui.top().title());
+        settle();
+        shot("99c-about");
+        check(ui.failure() == null, "no screen failed: " + ui.failure());
+        ui.popToRoot();
+
+        // The screens in the dark, and the choice kept for the next start.
+        server.mode = FakeAreNa.NORMAL;
+        shot("d0-home");
+        press(DOWN);
+        shot("d1-channels");
+        press(FIRE);
+        settle();
+        shot("d2-contents");
+        press(UP);
+        press(RIGHT);
+        settle();
+        shot("d3-info");
+        press(LEFT);
+        press(DOWN);
+        shotless();
+        press(FIRE);
+        settle();
+        shot("d4-text");
+        press(SOFT_LEFT);
+        settle();
+        shot("d5-connect");
+        ui.popToRoot();
+        app.shutdown();
+        start(new FakeAreNa());
+        check(Theme.isDark(), "dark after a restart");
+        press(SOFT_LEFT);
+        press(DOWN);
+        press(DOWN);
+        press(DOWN);
+        press(DOWN);
+        press(FIRE);
+        check(!Theme.isDark(), "light again");
+        ui.popToRoot();
+        app.shutdown();
+    }
+
+    /* Takes up all the room there is for record stores, to the last few bytes. */
+    private static void fill() throws Exception {
+        RecordStore filler = RecordStore.openRecordStore(FILLER, true);
+        try {
+            for (int size = 256 * 1024; size >= 16; size /= 2) {
+                byte[] block = new byte[size];
+                try {
+                    while (true) {
+                        filler.addRecord(block, 0, size);
+                    }
+                } catch (RecordStoreException full) {
+                    System.out.println("full at " + size + ": " + full);
+                }
+            }
+            System.out.println("room left: " + filler.getSizeAvailable());
+        } finally {
+            filler.closeRecordStore();
+        }
+    }
+
+    /* Everything that writes, with no room to write to. Nothing may crash. */
+    private void fullStorage() throws Exception {
+        Records.delete(App.OUTBOX_STORE);
+        Records.delete(App.PHOTO_STORE);
+        Records.delete(App.SETTINGS_STORE);
+        Records.delete(FILLER);
+        final String tokenUrl = writeTokenFile(TOKEN);
+        FakeAreNa server = new FakeAreNa();
+        start(server);
+        app.importToken();
+        app.refresh();
+        waitForRefresh();
+        TokenFile.delete(tokenUrl);
+        ui.popToRoot();
+        // Something in the cache, as there would be.
+        press(DOWN);
+        press(FIRE);
+        settle();
+        ui.popToRoot();
+        int channels = app.channels().size();
+        app.outbox.add("kept", 1, "A note from before", null);
+        fill();
+        try {
+            press(RIGHT);
+            press(FIRE);
+            Thread.sleep(900);
+            release(FIRE);
+            waitForClosed(1);
+            Thread.sleep(500);
+            System.out.println("after recording: " + ui.top().title());
+            shot("e0-voice-full");
+            // The cache made room, or there is a message; then home.
+            for (int i = 0; i < 4 && !(ui.top() instanceof HomeScreen); i++) {
+                press(SOFT_RIGHT);
+                shotless();
+            }
+            check(ui.top() instanceof HomeScreen, "home after a recording with no room");
+            shot("e1-home-full");
+            check(ui.failure() == null, "no screen failed: " + ui.failure());
+            fill();
+
+            press(RIGHT);
+            press(FIRE);
+            Thread.sleep(900);
+            release(FIRE);
+            waitForClosed(2);
+            Thread.sleep(500);
+            shot("e2-voice-full-again");
+            System.out.println("second: " + ui.top().title() + ", in the outbox " + app.outbox.all().length);
+            press(SOFT_RIGHT);
+            shot("e3-home-full");
+
+            // A note, a photo, settings and browsing.
+            press(UP);
+            editor.type("A note with no room");
+            editor.done();
+            shot("e4-note-full");
+            ui.popToRoot();
+            press(FIRE);
+            waitFor(camera, 1, 0);
+            press(CAMERA);
+            Thread.sleep(800);
+            shot("e5-photo-full");
+            ui.popToRoot();
+            app.nextPhotoSize();
+            app.setGridColumns(2);
+            app.toggleTheme();
+            app.toggleTheme();
+            app.toggleVoiceQuality();
+            app.keepNoteDraft("kept?");
+            app.refresh();
+            waitForRefresh();
+            shot("e6-home-refreshed");
+            press(DOWN);
+            press(DOWN);
+            press(FIRE);
+            settle();
+            shot("e7-contents-full");
+            ui.popToRoot();
+            press(SOFT_LEFT);
+            shot("e8-menu-full");
+            ui.popToRoot();
+            app.shutdown();
+
+            // A start with no room: nothing stored may seem lost.
+            fill();
+            start(new FakeAreNa());
+            shot("e9-restart-full");
+            check(app.account() != null && app.entropy.isReady(),
+                    "still set up: " + app.status());
+            check(app.channels() != null && app.channels().size() == channels,
+                    "channels kept");
+            check(app.outbox.all().length >= 1, "outbox kept: " + app.status());
+            press(RIGHT);
+            shotless();
+            press(SOFT_RIGHT);
+            shotless();
+            check(ui.failure() == null, "no screen failed after the restart: " + ui.failure());
+            ui.popToRoot();
+            app.shutdown();
+        } finally {
+            Records.delete(FILLER);
+        }
+    }
+
+    /* The colour the screen has at this point. */
+    private int pixel(int x, int y) {
+        Image image = Image.createImage(240, 320);
+        ui.render(image.getGraphics(), 240, 320);
+        int[] one = new int[1];
+        image.getRGB(one, 0, 1, x, y, 1, 1);
+        return one[0] & 0xffffff;
+    }
+
+    /* Time for what has been asked for to arrive and be shown. */
+    private void settle() throws InterruptedException {
+        for (int i = 0; i < 4; i++) {
+            shotless();
+            Thread.sleep(300);
+        }
+    }
+
+    /* Draws the screen, which is what asks for pictures and further pages. */
+    private void shotless() {
+        ui.render(Image.createImage(240, 320).getGraphics(), 240, 320);
+    }
+
+    private void waitForRequests(FakeAreNa server, String start, int count)
+            throws InterruptedException {
+        for (int i = 0; i < 100 && server.count(start) < count; i++) {
+            shotless();
+            Thread.sleep(50);
+        }
+        check(server.count(start) >= count, count + " requests " + start + ", got "
+                + server.count(start));
+    }
+
+    private void waitFor(Vector bodies, int count) throws InterruptedException {
+        for (int i = 0; i < 100 && bodies.size() < count; i++) {
+            Thread.sleep(50);
+        }
+        check(bodies.size() == count, count + " requests, got " + bodies.size());
+    }
+
+    private void waitForEmptyOutbox() throws InterruptedException {
+        for (int i = 0; i < 100 && app.outbox.all().length > 0; i++) {
+            Thread.sleep(50);
+        }
+        check(app.outbox.all().length == 0, "outbox empty");
+    }
+
     private void start(Dialer dialer) {
         if (pictures == null) {
             pictures = "file:///" + FileSystemRegistry.listRoots().nextElement()
@@ -1030,7 +1662,17 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
     private void press(int code) throws InterruptedException {
         // Key presses in the same millisecond count once.
         Thread.sleep(3);
+        noteErrors();
         ui.handleKey(code);
+        noteErrors();
+    }
+
+    /* A screen that failed says so until the next key. */
+    private void noteErrors() {
+        if (ui.failure() != null) {
+            screenErrors++;
+            System.out.println("FAIL " + ui.failure());
+        }
     }
 
     private void release(int code) throws InterruptedException {

@@ -1,12 +1,15 @@
 package arena.app;
 
+import arena.api.ArenaApi;
 import arena.api.Channel;
+import arena.api.Entry;
 import arena.capture.CameraFactory;
 import arena.capture.Sound;
 import arena.files.Gallery;
 import arena.files.Picture;
 import arena.store.ChannelList;
 import arena.store.Item;
+import arena.sync.Feed;
 import arena.ui.Screen;
 import arena.ui.Ui;
 import java.io.IOException;
@@ -58,6 +61,85 @@ public final class Flow {
     /** Opens the list of pictures on the phone. */
     public void gallery() {
         ui.push(new GalleryScreen(this));
+    }
+
+    /** Opens a channel's contents. */
+    void browse(Channel channel) {
+        ui.push(new ContentsScreen(this, Feed.ofChannel(app.tokens(), channel.id, app.cache),
+                channel.title));
+    }
+
+    /**
+     * Asks for words and looks for them among the blocks.
+     *
+     * @param scope ArenaApi.MINE, NETWORK or ALL
+     */
+    void searchBlocks(final int scope) {
+        String title = scope == ArenaApi.MINE ? "Search my blocks"
+                : scope == ArenaApi.NETWORK ? "Search the network" : "Search all blocks";
+        ask(title, "", new Asked() {
+            public void words(String query) {
+                ui.push(new ContentsScreen(Flow.this,
+                        Feed.search(app.tokens(), query, scope, false), query));
+            }
+        });
+    }
+
+    /**
+     * Chooses the channels of a block that is on Are.na already.
+     *
+     * @param from the channel it was listed in, or 0
+     */
+    void connect(Entry block, long from) {
+        app.uploader.warm();
+        ui.push(new PickerScreen(this, block, from));
+    }
+
+    /**
+     * @param from the channel the block was listed in, or 0
+     * @return false if it could not be kept
+     */
+    boolean apply(Entry block, long from, long[] added, long[] removed) {
+        long[] known = new long[removed.length];
+        for (int i = 0; i < removed.length; i++) {
+            known[i] = removed[i] == from ? block.connection : 0;
+        }
+        try {
+            app.connect(block, added, removed, known);
+            return true;
+        } catch (IOException e) {
+            problem("Not queued", e);
+            return false;
+        }
+    }
+
+    /** @return false if there is no last send to repeat */
+    boolean connectAsLast(Entry block) {
+        long[] last = lastChannels();
+        if (last.length == 0) {
+            return false;
+        }
+        apply(block, 0, last, new long[0]);
+        return true;
+    }
+
+    /* Opens an editor for some words to search for. */
+    void ask(String title, String text, final Asked then) {
+        editor.edit(title, text, "Search", new Editor.Listener() {
+            public void entered(String words) {
+                if (words.trim().length() > 0) {
+                    then.words(words.trim());
+                }
+                ui.repaint();
+            }
+
+            public void cancelled(String words) {
+            }
+        });
+    }
+
+    interface Asked {
+        void words(String words);
     }
 
     /* A new capture is looked at before it is sent or thrown away. */

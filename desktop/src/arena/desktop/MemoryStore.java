@@ -37,6 +37,11 @@ final class MemoryStore implements BlobStore {
         entries.remove(id);
     }
 
+    public synchronized void deleteAll() {
+        entries.clear();
+        last = 0;
+    }
+
     public synchronized int[] ids() {
         int[] ids = new int[entries.size()];
         int i = ids.length;

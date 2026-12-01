@@ -21,9 +21,10 @@ $record = 'javax.microedition.media.control.RecordControl'
 # One MIDlet per suite: with more, the phone asks which to start every time.
 $targets = @{
     app = @{
-        File = 'Arena'; Name = 'Are.na'; Version = '0.4.3'
+        File = 'Arena'; Name = 'Are.na'; Version = '0.8.0'
         Class = 'arena.midlet.ArenaMidlet'
         Sources = @('src')
+        Resources = 'res'
         Libraries = 'cldcapi11', 'midpapi20', 'jsr75', 'mmapi'
         Permissions = "$socket, $files, $camera, $record"
     }
@@ -31,7 +32,7 @@ $targets = @{
         File = 'ArenaProbe'; Name = 'Arena Probe'; Version = '0.5.1'
         Class = 'arena.probe.ProbeMIDlet'
         Sources = 'probe\src', 'src\arena\tls', 'src\arena\store\Entropy.java',
-            'src\arena\store\SeedStore.java', 'src\arena\net\MidpSocketTransport.java',
+            'src\arena\store\SeedStore.java', 'src\arena\store\Records.java', 'src\arena\net\MidpSocketTransport.java',
             'src\arena\media\Wav.java'
         Libraries = 'cldcapi11', 'midpapi20', 'jsr75', 'mmapi'
         Permissions = "$socket, $files, $record"
@@ -40,6 +41,7 @@ $targets = @{
         File = 'ArenaEmuTest'; Name = 'Arena Emulator Test'; Version = '1.0.0'
         Class = 'arena.emutest.EmuTestMIDlet'
         Sources = 'src', 'emutest\src'
+        Resources = 'res'
         Libraries = 'cldcapi11', 'midpapi20', 'jsr75', 'mmapi'
         Permissions = "$socket, $files, $camera, $record"
     }
@@ -88,7 +90,10 @@ $wrapped = $attributes | ForEach-Object {
 }
 [IO.File]::WriteAllText($manifest, (($wrapped -join "`n") + "`n"))
 if (Test-Path $jar) { Remove-Item $jar }
-Invoke-Tool "$jdk\jar.exe" @('cfm', $jar, $manifest, '-C', "$build\verified", '.')
+$content = @('-C', "$build\verified", '.')
+# Files the app reads from its own JAR, such as the emoji pictures.
+if ($t.Resources) { $content += '-C', (Join-Path $root $t.Resources), '.' }
+Invoke-Tool "$jdk\jar.exe" (@('cfm', $jar, $manifest) + $content)
 
 $jadLines = $attributes + "MIDlet-Jar-URL: $($t.File).jar" + "MIDlet-Jar-Size: $((Get-Item $jar).Length)"
 [IO.File]::WriteAllText($jad, (($jadLines -join "`r`n") + "`r`n"))

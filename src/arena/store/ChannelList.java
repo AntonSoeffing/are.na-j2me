@@ -12,7 +12,8 @@ public final class ChannelList {
     /** The list is refreshed at start-up once it is this old. */
     public static final long MAX_AGE = 24L * 60 * 60 * 1000;
 
-    private static final int VERSION = 1;
+    /* 1, written up to 0.4, does not say which channels a search found. */
+    private static final int VERSION = 2;
     private static final int MAX_TEXT = 200;
 
     /** When the list was fetched, in System.currentTimeMillis() time. */
@@ -51,6 +52,47 @@ public final class ChannelList {
         return new ChannelList(synced, all);
     }
 
+    /** This list with a channel found by a search put last, unless it is in it. */
+    public ChannelList including(Channel channel) {
+        if (find(channel.id) != null) {
+            return this;
+        }
+        Channel[] all = new Channel[channels.length + 1];
+        System.arraycopy(channels, 0, all, 0, channels.length);
+        all[channels.length] = channel.asFound();
+        return new ChannelList(synced, all);
+    }
+
+    /**
+     * This list, freshly fetched, with the channels an earlier one had from a
+     * search, as far as they are among these.
+     *
+     * @param old may be null
+     */
+    public ChannelList keeping(ChannelList old, long[] ids) {
+        ChannelList all = this;
+        for (int i = 0; old != null && i < old.size(); i++) {
+            Channel c = old.get(i);
+            for (int j = 0; c.found && j < ids.length; j++) {
+                if (ids[j] == c.id) {
+                    all = all.including(c);
+                    break;
+                }
+            }
+        }
+        return all;
+    }
+
+    /** The channel with this id, or null. */
+    public Channel find(long id) {
+        for (int i = 0; i < channels.length; i++) {
+            if (channels[i].id == id) {
+                return channels[i];
+            }
+        }
+        return null;
+    }
+
     /** Old, or dated in the future because the phone's clock has changed. */
     public boolean isStale(long now) {
         return now - synced >= MAX_AGE || synced > now;
@@ -70,6 +112,7 @@ public final class ChannelList {
             out.writeByte(c.visibility);
             out.writeInt(c.contents);
             out.writeLong(c.updated);
+            out.writeBoolean(c.found);
         }
         out.close();
         return bytes.toByteArray();
@@ -82,7 +125,8 @@ public final class ChannelList {
         }
         try {
             DataInputStream in = new DataInputStream(new ByteArrayInputStream(data));
-            if (in.readByte() != VERSION) {
+            int version = in.readByte();
+            if (version < 1 || version > VERSION) {
                 return null;
             }
             long synced = in.readLong();
@@ -99,7 +143,8 @@ public final class ChannelList {
                 int visibility = in.readByte();
                 int contents = in.readInt();
                 long updated = in.readLong();
-                channels[i] = new Channel(id, title, slug, visibility, contents, updated);
+                Channel c = new Channel(id, title, slug, visibility, contents, updated);
+                channels[i] = version >= 2 && in.readBoolean() ? c.asFound() : c;
             }
             return new ChannelList(synced, channels);
         } catch (IOException e) {

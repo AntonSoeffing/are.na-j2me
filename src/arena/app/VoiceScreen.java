@@ -178,7 +178,14 @@ final class VoiceScreen extends Screen {
                     stayed = !gone;
                 }
                 if (item != null && stayed) {
-                    flow.recorded(VoiceScreen.this, item);
+                    try {
+                        flow.recorded(VoiceScreen.this, item);
+                    } catch (Throwable e) {
+                        // It is kept in the outbox all the same.
+                        synchronized (VoiceScreen.this) {
+                            message = "Saved to the outbox, but: " + e;
+                        }
+                    }
                 }
                 flow.ui.repaint();
             }

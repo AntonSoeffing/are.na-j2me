@@ -10,7 +10,7 @@ import java.util.Calendar;
 import java.util.Date;
 import javax.microedition.lcdui.Graphics;
 
-/** The captures not yet on Are.na, newest first. */
+/** The captures and connections not yet on Are.na, newest first. */
 final class OutboxScreen extends ListScreen {
     private final Flow flow;
     /* What is on screen, to keep the selection when items come and go. */
@@ -53,7 +53,7 @@ final class OutboxScreen extends ListScreen {
         Item item = shown[index];
         String state = state(flow, item);
         int y = (height - Theme.MEDIUM.getHeight()) / 2;
-        g.drawString(Text.fit(name(item), Theme.MEDIUM,
+        Text.draw(g, Text.fit(name(item), Theme.MEDIUM,
                 width - Theme.SMALL.stringWidth(state) - 3 * Theme.MARGIN),
                 Theme.MARGIN, y, Graphics.TOP | Graphics.LEFT);
         g.setFont(Theme.SMALL);
@@ -96,6 +96,11 @@ final class OutboxScreen extends ListScreen {
         }
         if (item.kind == Item.NOTE) {
             return item.text.replace('\n', ' ');
+        }
+        if (item.kind == Item.CONNECT) {
+            String what = item.removals.length == 0 ? "Connect: "
+                    : item.channels.length == 0 ? "Disconnect: " : "Change: ";
+            return what + item.text;
         }
         if (item.kind == Item.FILE) {
             return FileNames.last(item.file);

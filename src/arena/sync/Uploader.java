@@ -23,9 +23,10 @@ import java.util.Date;
 /**
  * Sends the queued items of the outbox, one at a time, on a thread of its own.
  * A photo, recording or file is uploaded first: ask for an address, PUT the
- * bytes there, then create the block. Each step is stored, so an interrupted item carries on
- * where it was. A block is never asked for twice without first looking whether
- * it is already there.
+ * bytes there, then create the block. Each step is stored, so an interrupted
+ * item carries on where it was. A block is never asked for twice without first
+ * looking whether it is already there. Connecting an existing block needs no
+ * such care: Are.na refuses to connect it to a channel twice.
  *
  * Network trouble is waited out with growing pauses. A reply that refuses one
  * item marks it as failed; a refused token stops everything until kick().
@@ -58,7 +59,13 @@ public final class Uploader {
     private final Source source;
     private final int retryDelay;
 
+    /** Told which channels have just changed on Are.na. */
+    public interface Delivered {
+        void changed(long[] channels);
+    }
+
     private Runnable listener;
+    private Delivered delivered;
     private Runnable idleWork;
     private Files files;
 
@@ -88,6 +95,10 @@ public final class Uploader {
     /** Whom to tell when something to show has changed. */
     public void setListener(Runnable listener) {
         this.listener = listener;
+    }
+
+    public void setDelivered(Delivered delivered) {
+        this.delivered = delivered;
     }
 
     /** Work done on the thread when it has nothing else to do and may use the network. */
@@ -359,10 +370,14 @@ public final class Uploader {
         }
 
         private void deliver(Item item, String token) throws IOException {
-            if (item.channels.length == 0) {
+            if (item.channels.length == 0 && item.removals.length == 0) {
                 throw new Refused("No channel chosen");
             }
             ArenaApi arena = new ArenaApi(api(), token);
+            if (item.kind == Item.CONNECT) {
+                connect(arena, item);
+                return;
+            }
             if (item.maybeSent) {
                 if (arena.hasBlock(item.channels[0], item.mark)) {
                     done(item);
@@ -380,6 +395,8 @@ public final class Uploader {
                 return;
             }
             setMaybeSent(item, true);
+            // Even if the reply is lost, the channels may well have changed.
+            tell(item.channels);
             try {
                 arena.createBlock(value, item.title, item.description, item.mark,
                         item.channels);
@@ -396,6 +413,62 @@ public final class Uploader {
                 throw e;
             }
             done(item);
+        }
+
+        /*
+         * One channel at a time, so that what is done need not be done again:
+         * first into the new channels, then out of the others, so that the block
+         * is never without a channel in between.
+         */
+        private void connect(ArenaApi arena, Item item) throws IOException {
+            while (wanted(item)) {
+                if (item.channels.length > 0) {
+                    long channel = item.channels[0];
+                    arena.connect(item.block, channel);
+                    tell(new long[] {channel});
+                    synchronized (outbox) {
+                        item.channels = rest(item.channels);
+                        save(item);
+                    }
+                } else if (item.removals.length > 0) {
+                    long channel = item.removals[0];
+                    remove(arena, item.block, channel, item.removalIds[0]);
+                    tell(new long[] {channel});
+                    synchronized (outbox) {
+                        item.removals = rest(item.removals);
+                        item.removalIds = rest(item.removalIds);
+                        save(item);
+                    }
+                } else {
+                    done(item);
+                    return;
+                }
+            }
+        }
+
+        /* Takes the block out of the channel, if it is still in it. */
+        private void remove(ArenaApi arena, long block, long channel, long known)
+                throws IOException {
+            // A known id that is gone may mean the block was connected anew.
+            if (known == 0 || !arena.disconnect(known)) {
+                long found = arena.findConnection(channel, block);
+                if (found != 0) {
+                    arena.disconnect(found);
+                }
+            }
+        }
+
+        private long[] rest(long[] all) {
+            long[] rest = new long[all.length - 1];
+            System.arraycopy(all, 1, rest, 0, rest.length);
+            return rest;
+        }
+
+        private void tell(long[] channels) {
+            Delivered to = delivered;
+            if (to != null) {
+                to.changed(channels);
+            }
         }
 
         /* Puts the bytes on the upload server and returns what names them. */

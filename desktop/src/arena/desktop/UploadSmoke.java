@@ -33,7 +33,8 @@ import javax.sound.sampled.AudioSystem;
 
 /**
  * Sends a note, a photo, a recording and a picture file with the phone's code
- * and the account in the token file. It writes to one channel only, the private
+ * and the account in the token file, then takes the note out of the channel and
+ * connects it again. It writes to one channel only, the private
  * are.na-j2me-test, and leaves the four blocks there. Prints no token.
  *
  * usage: UploadSmoke <token file>
@@ -128,7 +129,62 @@ public final class UploadSmoke {
             http.close();
             uploader.stop();
         }
+        connecting(outbox, counted, token, note.mark);
         System.out.println("upload smoke test passed, " + dials + " connections");
+    }
+
+    /* The note out of the test channel and back in, by way of the outbox. */
+    private static void connecting(Outbox outbox, Dialer dialer, final String token,
+            String mark) throws IOException {
+        Uploader uploader = new Uploader(outbox, dialer, new Uploader.Source() {
+            public String token() {
+                return token;
+            }
+        }, 1000);
+        HttpClient http = new HttpClient(ArenaApi.HOST, dialer, 1000);
+        try {
+            ArenaApi api = new ArenaApi(http, token);
+            long block = 0;
+            long connection = 0;
+            arena.api.EntryPage page = api.contents(TEST_CHANNEL, 1);
+            for (Object o : page.entries) {
+                arena.api.Entry entry = (arena.api.Entry) o;
+                // The newest text block is the note just sent.
+                if (block == 0 && entry.kind == arena.api.Entry.TEXT) {
+                    block = entry.id;
+                    connection = entry.connection;
+                }
+            }
+            if (block == 0 || connection == 0 || api.findConnection(TEST_CHANNEL, block)
+                    != connection) {
+                throw new IOException("the note or its connection was not found");
+            }
+            Item out = outbox.addConnection(mark, System.currentTimeMillis(), block, "smoke",
+                    new long[] {TEST_CHANNEL}, new long[] {connection});
+            outbox.queue(out, new long[0]);
+            send(uploader, out, "disconnecting");
+            if (api.findConnection(TEST_CHANNEL, block) != 0
+                    || api.connections(block, 1).channels.size() != 0) {
+                throw new IOException("still connected");
+            }
+            Item in = outbox.addConnection(mark, System.currentTimeMillis(), block, "smoke",
+                    new long[0], new long[0]);
+            outbox.queue(in, new long[] {TEST_CHANNEL});
+            send(uploader, in, "connecting a block that was in no channel");
+            long again = api.findConnection(TEST_CHANNEL, block);
+            if (again == 0 || api.connections(block, 1).channels.size() != 1) {
+                throw new IOException("not connected again");
+            }
+            // With the old id, which is gone: it must be looked for.
+            Item stale = outbox.addConnection(mark, System.currentTimeMillis(), block, "smoke",
+                    new long[] {TEST_CHANNEL}, new long[] {connection});
+            outbox.queue(stale, new long[0]);
+            send(uploader, stale, "disconnecting with a stale id");
+            api.connect(block, TEST_CHANNEL);
+        } finally {
+            http.close();
+            uploader.stop();
+        }
     }
 
     private static void send(Uploader uploader, Item item, String what) throws IOException {

@@ -88,7 +88,7 @@ public final class HomeScreen extends Screen {
         } else if (app.account() == null && (key == Keys.SELECT || key == Keys.DOWN)) {
             ui().push(new SetupScreen(app));
         } else if (key == Keys.DOWN) {
-            ui().push(new ChannelsScreen(app));
+            ui().push(new ChannelsScreen(flow));
         } else if (key == Keys.UP) {
             flow.writeNote();
         } else if (key == Keys.SELECT || key == Keys.CAMERA) {

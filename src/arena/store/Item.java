@@ -7,8 +7,9 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 
 /**
- * One captured block on its way to Are.na. Change it only inside a block
- * synchronized on its Outbox, then call Outbox.save().
+ * One captured block on its way to Are.na, or channels an existing block is to
+ * be connected to. Change it only inside a block synchronized on its Outbox,
+ * then call Outbox.save().
  */
 public final class Item {
     public static final int NOTE = 0;
@@ -18,6 +19,11 @@ public final class Item {
     public static final int VOICE = 2;
     /** A picture file on the phone, which is sent from where it is. */
     public static final int FILE = 3;
+    /**
+     * A block that is on Are.na already, to be connected to the channels. Those
+     * it has reached are taken off the list.
+     */
+    public static final int CONNECT = 4;
 
     /** Kept, but the user has not said where it goes. */
     public static final int DRAFT = 0;
@@ -26,8 +32,14 @@ public final class Item {
     /** Refused; nothing happens until the user acts. */
     public static final int FAILED = 2;
 
-    /* 1, written by 0.3, ends before the file; 2, by 0.4.0, before the turn. */
-    private static final int VERSION = 3;
+    /*
+     * 1, written by 0.3, ends before the file; 2, by 0.4.0, before the turn; 3,
+     * by 0.4.1 to 0.4.3, before the block; 4, by 0.5, before the removals; 5,
+     * by 0.6 and 0.7, before the turn in line.
+     */
+    private static final int VERSION = 6;
+    /* More channels than one block is likely to be taken out of at once. */
+    private static final int MAX_REMOVALS = 200;
     private static final int MAX_CHANNELS = 20;
 
     /** The number in the outbox. Later captures have higher ones. */
@@ -50,6 +62,12 @@ public final class Item {
     public String file = "";
     /** Quarters clockwise the file is to be turned when sent. */
     public int turn;
+    /** The id of the block to connect, or 0. The text then names it. */
+    public long block;
+    /** The channels the block is to be taken out of. */
+    public long[] removals = new long[0];
+    /** For each of those, the id of the connection, or 0 if it must be found. */
+    public long[] removalIds = new long[0];
     /* The last upload address, if any, and when it was given out. */
     public String uploadUrl = "";
     public String uploadKey = "";
@@ -58,6 +76,11 @@ public final class Item {
     public boolean uploaded;
     /** The request to create the block may have reached Are.na. */
     public boolean maybeSent;
+    /**
+     * When it was put in line, counted up: those queued together share a number.
+     * Higher ones are sent first.
+     */
+    public long queued;
     /** Tries that came to nothing. */
     public int attempts;
     /** Why the last try failed, or empty. */
@@ -100,6 +123,13 @@ public final class Item {
         writeLong(out, problem);
         out.writeUTF(file);
         out.writeByte(turn);
+        out.writeLong(block);
+        out.writeInt(removals.length);
+        for (int i = 0; i < removals.length; i++) {
+            out.writeLong(removals[i]);
+            out.writeLong(removalIds[i]);
+        }
+        out.writeLong(queued);
         out.close();
         return bytes.toByteArray();
     }
@@ -143,6 +173,24 @@ public final class Item {
             }
             if (version >= 3) {
                 item.turn = in.readByte();
+            }
+            if (version >= 4) {
+                item.block = in.readLong();
+            }
+            if (version >= 5) {
+                int removals = in.readInt();
+                if (removals < 0 || removals > MAX_REMOVALS) {
+                    return null;
+                }
+                item.removals = new long[removals];
+                item.removalIds = new long[removals];
+                for (int i = 0; i < removals; i++) {
+                    item.removals[i] = in.readLong();
+                    item.removalIds[i] = in.readLong();
+                }
+            }
+            if (version >= 6) {
+                item.queued = in.readLong();
             }
             return item;
         } catch (IOException e) {

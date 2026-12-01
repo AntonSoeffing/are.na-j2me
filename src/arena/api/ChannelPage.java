@@ -8,7 +8,7 @@ public final class ChannelPage {
     public final Vector channels = new Vector();
     public boolean hasMore;
     /** Channels in all pages together. */
-    public int total;
+    public int total = -1;
     /** The channel with the mark searched for, if it is on this page. */
     Channel marked;
 }

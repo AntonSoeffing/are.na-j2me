@@ -1,0 +1,7 @@
+The emoji pictures in this folder are made from Twemoji 15.1.0
+(https://github.com/jdecked/twemoji), copyright Twitter, Inc and other
+contributors. The graphics are licensed under CC-BY 4.0:
+https://creativecommons.org/licenses/by/4.0/
+
+They were changed: shrunk to 16 x 16 pixels, reduced to 256 colours a sheet and
+put on sheets (tools/make-emoji.js).

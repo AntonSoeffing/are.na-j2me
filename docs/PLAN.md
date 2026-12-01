@@ -62,10 +62,10 @@ docs/      device-notes.md (probe results), install.md (cert + signed-JAD steps)
   - `#` = **send to the same channels as last time** immediately. That makes the fastest path 2 presses after capture.
   - Soft-L = Send: the item is enqueued and the app returns to home at once.
   - **New channel** (added 2026-11-30): the row above the channels asks for a name and visibility (private first), creates the channel and returns with it marked. It needs a connection.
-  - **Server fallback (Premium)**: if the local search finds nothing, the last row reads "Search Are.na for '…'". It calls `/v3/search?type=Channel&scope=my`, then `following`. Results can be selected like cached channels and are added to the cache and MRU, so they're instant next time. A text query is needed for this, so T9 digits get converted with a multi-tap TextBox.
+  - **Server fallback (Premium)**: below the matches of any digit search (changed 2026-11-30; first planned only when nothing matched), the last row reads "Search Are.na...". It calls `/v3/search?type=Channel&scope=my`, then `following`. Results can be selected like cached channels and are added to the cache and MRU, so they're instant next time. A text query is needed for this, so T9 digits get converted with a multi-tap TextBox.
 - **Outbox screen**: queued, uploading (with %) and failed items; retry or delete. Uploads never block the UI.
-- **Browse**: my channels (cached) → channel contents (`per=24`, paged on demand) → item view. Text shows plain-text markdown; images load only the small/thumb version.
-- **Search (Premium)**: a "Search my blocks" entry in Browse (`/v3/search?scope=my&type=Block`, sort `score_desc` or `created_at_desc`, `per=24`), with results opening in the same item view. From an item: "Connect to…" opens the channel picker and uses `POST /v3/connections` to re-file existing blocks.
+- **Browse**: channels in three tabs (mine, network, all) → channel contents as a grid of 1 to 3 columns (`per=24`, paged on demand, cached) → item view as an Are.na square. Text shows without its markup; images load only the small version, GIFs animate.
+- **Search (Premium)**: a "Search my blocks" entry in Browse (`/v3/search?scope=my&type=Block`, sort `score_desc` or `created_at_desc`, `per=24`), with results opening in the same item view. From an item: "Connect to…" opens the channel picker and uses `POST /v3/connections` to re-file existing blocks, by way of the outbox.
 
 ## Data and sync
 - **Token setup**: a ~40-character token is painful to type on a keypad, so the app imports `arena-token.txt`, put on the phone over USB or Bluetooth, via JSR-75 and offers to delete the file. Typing it in is not wanted (decided 2026-11-30). The token lives in RMS, mixed with a device key; true encryption without a secure element is limited, and the docs will say so.
@@ -93,7 +93,7 @@ docs/      device-notes.md (probe results), install.md (cert + signed-JAD steps)
 
 ## Later (asked for 2026-11-30, not scheduled)
 - A settings screen, with photo size moved there and a choice of start screen (home, camera or note).
-- Dark mode. Colours are all in `ui/Theme`, except the black viewfinder in `app/CameraScreen`.
+- Dark mode: done 2026-11-30.
 
 ## Verification
 - **Desktop**: `desktop/` harness run with JDK 8 (token from an env var). It covers TLS handshakes to api.are.na and s3 with the modified TinyTLS, HTTP chunked and Content-Length parsing, JSON streaming over a recorded channel-list response, and an end-to-end text block plus a small JPEG upload to a test channel.

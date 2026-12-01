@@ -1,22 +1,24 @@
-# Status and handoff (2026-11-30)
+# Status and handoff (2026-12-01)
 
 Read with `PLAN.md` (design) and `device-notes.md` (measurements from the phone).
 
-## Next: M5, browsing
-M0 to M4 are done and in `master`. The user reported on 2026-11-30 that app **0.4.2** works on the phone. **0.4.3** adds the voice quality setting; it is tested on the PC and in the emulator, **not yet on the phone**. Start M5 on a new branch from `master`; give the next phone build version 0.5.0.
+## Next: merge `m5-browsing`, then M6
+M0 to M4 are done and in `master`. **M5 (browsing) and three rounds of feedback on it are on branch `m5-browsing`** as app **0.8.0**: tested on the PC and in the emulator, and **the user reported on 2026-12-01 that it works on the phone**. The branch is pushed and **not yet merged into `master`**; merge when the user asks.
 
-M5 (see `PLAN.md`): browsing (channels, contents, item view with small images, paging), the server search fallback in the picker, "Search my blocks", and "Connect to..." for existing blocks.
+The user flashed the phone on 2026-12-01 (debranding, done outside this project's work), which wipes it: the root certificate (`signing\phone\arena-ca2.cer` with `default_upgrade.xml`, see `device-notes.md`) and the app have to be there again. `device-notes.md` still describes the old firmware.
 
-Starting points:
-- `app/ChannelsScreen.chosen` only says that opening channels comes later. Home, down, leads there.
-- `api/ArenaApi` parses replies as they arrive (see `channelPage`). `hasBlock` already reads `/v3/channels/{id}/contents`, where `sort=created_at_desc` gives newest first.
-- An image block has `image.small`, `medium`, `large` and `square`, each with a `src` on `images.are.na` (the probe's TLS check with our trusted issuers passed for that host). `image.src`, the original, is on a `cloudfront.net` host, not checked with our TLS. One `large` address fetched from the PC gave `image/jpeg` although it asks the server for WebP too; check what the phone gets, as it cannot show WebP, and what PNG pictures give. `app/Previews` scales pictures and turns them.
-- `net/HttpClient` serves one host and one request at a time; `sync/Uploader` has its own, so browsing needs its own thread and connections.
-- `app/PickerScreen` sends outbox items. "Connect to..." needs it for a block that already exists (`POST /v3/connections`).
+**Reported after 0.7.0, not reproduced:** recording a memo with the storage full, it was not saved and a NullPointerException appeared on the home screen. The emulator handles full storage cleanly, so it is something the phone does. 0.8.0 turns whatever the record stores throw into ordinary errors, no longer lets one failed store at start-up drop the rest, catches errors in screens and shows where they happened ("Error in ..."), and keeps room free. Ask the user for the exact words if it shows again.
 
-Open from M4, not reported from the phone: a 2 minute recording (about 2 MB in 16 bit, kept in RMS), how long the gallery takes to list many pictures, pictures on the memory card.
+Not reported yet; ask when convenient and record in `device-notes.md`:
+- About: "Free on the phone" and "Free for records" (whether they differ says if the record store overstates its room).
+- The permission question for reading files may come while browsing (free room is measured); "never ask again".
+- Record a memo with little room left. Captures after the cache has been cleared.
+- Tabs ("Network", "Connections 12"): nothing cut short. Outbox: the newest goes first.
+- Still open from earlier: GIF speed, dark mode, cache without a connection, many connections at once.
 
-Later, asked for by the user: a settings screen (with a choice of start screen) and dark mode. Photo size and voice quality are in the menu until then.
+Then M6 (see `PLAN.md`). Open from M4, not reported from the phone: a 2 minute recording (about 2 MB in 16 bit, kept in RMS), how long the gallery takes to list many pictures, pictures on the memory card. A memory card would give the cache more room; it only uses the phone's memory.
+
+Later, asked for by the user: a settings screen (with a choice of start screen). Photo size, voice quality, theme and cache limit are in the menu until then.
 
 ## Two computers
 The user works on this project from two PCs.
@@ -64,9 +66,43 @@ The user works on this project from two PCs.
 - **0.4.3:**
   - Menu, "Voice quality": normal (mu-law, about 8 KB a second) or 16 bit (as recorded, twice that). The phone records at 8000 Hz either way. The setting is the second byte of the `settings` store.
 
+- **M5 (browsing), app 0.5.0** (branch `m5-browsing`):
+  - `app/ChannelsScreen`: T9 digit search, "Search blocks..." above the channels, centre opens a channel.
+  - `app/ContentsScreen`: a grid of three columns for a channel (top of the channel first) or search results (`#` changes between best match and newest). 24 a page, the next one asked for as the end comes near. Channels inside open the same way. `*` tries failed pictures again.
+  - `app/EntryScreen`: picture and words, up and down scroll, left and right go to the neighbouring blocks, "Connect", `#` as last time.
+  - "Connect to..." goes through the outbox (`Item.CONNECT`), one request per channel. Nothing is preselected in its picker.
+  - A channel chosen from a server search is stored in the channel list, marked `found`, and survives refreshes while it is among the 8 recent ones.
+  - `sync/Loader` (one thread, a connection per host, closed after 60 s unused) runs twice, for pages and for pictures. `sync/Feed`, `sync/PictureTask`, `sync/ChannelSearch` need no MIDP and are tested on the PC. 1 MB of picture files is cached in memory.
+
+- **0.6.0** (feedback on 0.5.0, same branch):
+  - **Cache:** `sync/Cache` is 2 MB in memory over `store/DiskCache` in RMS (stores `cache`, `cachelist`). It holds picture files and channel pages. A channel seen before shows at once; its first page is then checked, and further cached pages are used only if it is unchanged (`sync/Feed`). `0` in a grid reloads. Cleared with the token, from the menu, and when a capture finds no room.
+  - **Block view:** a square holds the picture or words (words scroll inside it), the rest is below.
+  - **Zoom:** `1` and `3` in a grid, 1 to 3 columns, remembered (third byte of `settings`).
+  - **GIFs:** `media/Gif` decodes frames (matches ffmpeg pixel for pixel on 11 real files and 6 resized ones), `sync/AnimationTask` fetches progressively. Limits: 1500000 pixels, 1.5 MB fetched.
+  - **Emoji:** Twemoji at 16 px in `res/emoji` (1652 pictures, 185 KB, CC-BY 4.0), made by `tools/make-emoji.js`. `media/EmojiSet` finds them; **all text a person wrote must be measured and drawn through `ui/Text`**. Of joined emoji and skin tones only the first plain picture shows. The phone's text editor still cannot show or type them.
+  - **Connections:** the picker for a block marks the channels it is in (`sync/Connections`, `filter=OWN`). Unmarking removes, after a question. The outbox item (version 5) adds first, then removes. Nothing changes before "Apply"; `C` reverts.
+  - **Tabs:** `app/ChannelTabsScreen` is the base of the picker and the channel list. Network lists followed channels without words (`scope=following`, newest change first). The old "Search Are.na..." row and screen are gone.
+
+- **0.7.0** (feedback on 0.6.0, same branch):
+  - **Sizes from the server:** `api/PictureAddress` asks `images.are.na` for the size shown (grid cell, or the square). A refused address falls back to the one Are.na offered.
+  - **GIFs:** still in grids (first frame as JPEG); animated only in the block view, at 160 px and 64 colours. `app/Animator` keeps up to 2 MB of frames, so a short one is decoded once. Only the square is redrawn per frame.
+  - **Block view:** below the square, tabs "Info" and "Connections" (all channels the block is in; centre opens one). Down moves to the tabs, then through the channels.
+  - **Channel:** tabs "Blocks" and "Info" (up from the first row). `app/InfoPage`, `sync/ChannelDetails` (cached): title, owner, description, length, followers, started, modified, and "Appears in".
+  - **Centred layouts**; `C` on "Network" or "All" clears the search words.
+  - **Dark mode:** menu "Theme", Are.na's colours, kept as the fourth byte of `settings`. `ui/Theme` colours are no longer constants. Emoji pictures have transparency.
+
+- **0.8.0** (same branch):
+  - **Cache limit:** menu "Cache limit": off, 512 KB, 1 MB (to begin with), 2 MB, 4 MB; fifth byte of `settings`. Whatever the limit, 2 MB of the phone's memory stay free (`store/DiskCache.RESERVE`, measured with JSR-75 `availableSize`), and at most half of what the record store offers is used. A cache that has to go deletes its record stores, as deleted records may keep their room. The photo store is deleted when the outbox empties.
+  - **Full storage:** `RmsBlobStore`, `Records` and `SeedStore` turn run-time exceptions into their usual ones; reading never creates a store. A recording that does not fit in 16 bit is tried again at half the size.
+  - **Screens cannot crash the app:** `ui/Ui` catches what they throw and shows it. The emulator test fails if that happens anywhere.
+  - **Send order:** the latest queued first (`Item.queued`, outbox version 6); items queued together keep their order.
+  - Tabs never cut a label short; About shows the free room.
+
 ## Things to know
 **Not built**
-- Browsing, server search in the picker (M5).
+- Playing recordings or other attachments found while browsing, and opening a link in the phone's browser.
+- A larger view of a picture than the item view's.
+- A cache on the memory card; the user's phone showed none in the card slot on 2026-11-30.
 - Not testable on this phone, accepted: creating a channel without a connection (the phone does not start without a SIM).
 - Camera zoom on the volume keys.
 - Offline channel creation: unlike captures, a new channel is not queued.
@@ -75,6 +111,7 @@ The user works on this project from two PCs.
 - Exit stops sending; queued items go out at the next start.
 
 **Differences from the plan**
+- The outbox sends the newest first (the user's choice, 2026-11-30), not the oldest.
 - Photos are kept in RMS only, not in JSR-75 files: no file prompts and no leftover files. A sent photo is deleted. At 1600x1200 one is roughly 500 KB, and the phone memory had about 8 MB free.
 
 **API (measured from the PC)**
@@ -84,6 +121,14 @@ The user works on this project from two PCs.
 - An image block without a title gets the uploaded file's name as title; the app names files `W910i-<date>-<time>.jpg`.
 - Premium limits: 300 reads and 60 writes per 60 s (`x-ratelimit-*` headers).
 - The token file is in the project root and ignored by git. Never print it. With curl, pass the header through `-K -`.
+- Pictures (measured 2026-11-30): the original keeps its type (`image.src`, `content_type`). `image.small` (at most 400 x 400) of a JPEG, PNG or WebP is **JPEG bytes** from `images.are.na`, though a PNG or WebP one is still labelled with its own type; of an SVG it is PNG; WebP only comes if the request's `Accept` asks for it, so the app sends none. Resized photos arrive already upright.
+- Of a **GIF**, `small` is the original file, up to several MB, on `d2w9rnfcy7mm78.cloudfront.net` (certificate from a pinned Amazon issuer). `media/WebPicture` reads its first frame and drops the connection. curl's own User-Agent got a WAF challenge there (status 202, empty); ours did not.
+- `images.are.na/<base64>` takes `{"bucket":"arena_images","key":...,"edits":{...}}` with any `resize`; not part of the documented API (measured 2026-11-30). A 71 px thumbnail is 0.6-1.5 KB. For a GIF's key (the path of its `cloudfront.net` address), a resize alone gives a resized **animated** GIF (640 px, 1.7 MB becomes 160 px, 83 KB; 2-11 s the first time), `"toFormat":"jpeg"` its first frame (with only a `jpeg` edit it gives all frames in one tall strip). Without `"rotate":null` a photo comes unrotated with its EXIF.
+- `/v3/channels/{id}` has counts, owner and dates; the number of followers is `meta.total_count` of `/followers`.
+- `/v3/channels/{id}/contents`: `sort=position_desc` is the order of the website, newest on top. 24 entries: 78 KB plain, 5.5 KB gzip.
+- `GET /v3/blocks/{id}/connections` gives channels **without** connection ids. An id comes with `connection` in a channel's contents; `DELETE /v3/connections/{id}` removes it (204). A block taken out of its last channel can be connected again.
+- `POST /v3/connections` for a block already in the channel: 422, "... must be unique within the scope of a channel". `ArenaApi.connect` counts that as done.
+- `/v3/search`: results have `can.add_to` for channels.
 - Uploads: `audio/amr`, `audio/3gpp`, `video/3gpp`, `audio/aac` and `application/octet-stream` are refused at presign ("Unsupported content type"). `audio/wav`, `audio/mpeg`, `audio/mp4` and `video/mp4` are accepted. A WAV file, PCM or mu-law, becomes an `Attachment` block served as `audio/x-wav`. The user checked on 2026-11-30 that a test tone sent this way can be heard on are.na.
 - Test uploads go only to the private channel `are.na-j2me-test` (id 6075269). Write access is confirmed. It holds test blocks, among them test tones (`W910i-wav-check`, `W910i-mulaw-check`).
 
@@ -93,7 +138,7 @@ The user works on this project from two PCs.
 
 **Commands**
 - Build: `.\build.ps1` (app), `-Target probe`. Bump the version in `build.ps1` for each update that goes on the phone.
-- PC tests: `.\desktop\test.ps1` (`-Offline` skips the live servers, `-Account` also reads the real channel list, `-Upload` creates four blocks in the test channel). It lists the MIDP-free sources it compiles.
+- PC tests: `.\desktop\test.ps1` (`-Offline` skips the live servers, `-Account` also reads the real channel list, `-Upload` creates four blocks in the test channel, `-Browse` browses that channel and searches, changing nothing). It lists the MIDP-free sources it compiles.
 - Emulator tests: `.\tools\emulator-test.ps1`. Drives the app by key codes with real RMS and file access, a made-up server, editor, camera and microphone, then the emulator's camera and recorder and one real TLS connection with an invalid token. Screen pictures land in `build\emulator-run`. The user need not touch it.
 - By hand: `emulator.exe -Xdevice:SonyEricsson_JP8_240x320_Emu -Xdomain:maximum -classpath <full path>\dist\Arena.jar arena.midlet.ArenaMidlet` (in `C:\SonyEricsson\JavaME_SDK_CLDC\WTK2\bin`). Stop the `emulator` and `zayit` processes afterwards.
 - Deploy: USB mass storage, overwrite **both** `.jar` and `.jad` in `other` on the drive labelled `PHONE`, then eject it; the user opens the `.jad` on the phone. The Explorer "Eject" verb may leave it mounted, and so did `DeviceIoControl` with `IOCTL_STORAGE_EJECT_MEDIA` on one try. What worked then: `CM_Request_Device_Eject` (cfgmgr32) on the `USB\VID_0FCE...` mass storage device; check that the drive is no longer readable.

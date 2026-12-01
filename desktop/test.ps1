@@ -4,7 +4,9 @@
 #   .\desktop\test.ps1 -Account   also read the channel list of the account in arena-token.txt
 #   .\desktop\test.ps1 -Upload    also create a note, photo, recording and picture block,
 #                                 in the private channel are.na-j2me-test only
-param([switch]$Offline, [switch]$Account, [switch]$Upload)
+#   .\desktop\test.ps1 -Browse    also browse that channel, load its pictures and search,
+#                                 changing nothing
+param([switch]$Offline, [switch]$Account, [switch]$Upload, [switch]$Browse)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -22,7 +24,7 @@ $dirs = "$root\src\arena\tls", "$root\src\arena\net", "$root\src\arena\json",
 $sources = @(Get-ChildItem $dirs -Recurse -Filter *.java |
     Where-Object Name -ne 'MidpSocketTransport.java' | ForEach-Object FullName)
 $sources += 'Entropy', 'ChannelList', 'Account', 'BlobStore', 'Item', 'Outbox', 'Recents',
-    'Keypad', 'ChannelPick' | ForEach-Object { "$root\src\arena\store\$_.java" }
+    'Keypad', 'ChannelPick', 'DiskCache' | ForEach-Object { "$root\src\arena\store\$_.java" }
 & "$jdk\javac.exe" -nowarn -encoding UTF-8 -d $out @sources
 if ($LASTEXITCODE -ne 0) { throw 'javac failed' }
 
@@ -39,6 +41,7 @@ Invoke-Check 'network tests' 'arena.desktop.NetTest'
 Invoke-Check 'data tests' 'arena.desktop.DataTest'
 Invoke-Check 'media tests' 'arena.desktop.MediaTest'
 Invoke-Check 'upload tests' 'arena.desktop.UploadTest'
+Invoke-Check 'browse tests' 'arena.desktop.BrowseTest'
 if (-not $Offline) {
     Invoke-Check 'TLS smoke test' 'arena.desktop.TlsSmoke'
 }
@@ -47,4 +50,7 @@ if ($Account) {
 }
 if ($Upload) {
     Invoke-Check 'upload smoke test' 'arena.desktop.UploadSmoke', (Join-Path $root 'arena-token.txt')
+}
+if ($Browse) {
+    Invoke-Check 'browse smoke test' 'arena.desktop.BrowseSmoke', (Join-Path $root 'arena-token.txt')
 }

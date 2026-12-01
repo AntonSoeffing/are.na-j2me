@@ -42,7 +42,7 @@ public abstract class ListScreen extends Screen {
             g.drawLine(0, height, width, height);
             g.setFont(Theme.SMALL);
             g.setColor(Theme.MUTED);
-            g.drawString(Text.fit(footer, Theme.SMALL, width - 2 * Theme.MARGIN), Theme.MARGIN,
+            Text.draw(g, Text.fit(footer, Theme.SMALL, width - 2 * Theme.MARGIN), Theme.MARGIN,
                     height + 3, Graphics.TOP | Graphics.LEFT);
         }
         int count = count();
@@ -68,7 +68,8 @@ public abstract class ListScreen extends Screen {
             int y = (i - first) * row;
             if (i == selected) {
                 g.setColor(Theme.HIGHLIGHT);
-                g.fillRect(0, y, rowWidth, row);
+                // Edge to edge; the scroll bar goes on top.
+                g.fillRect(0, y, width, row);
             }
             g.translate(0, y);
             g.setFont(Theme.MEDIUM);

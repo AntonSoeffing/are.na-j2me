@@ -7,7 +7,7 @@ import java.io.IOException;
 import java.util.Vector;
 import javax.microedition.lcdui.Graphics;
 
-/** What can be done with one capture in the outbox. */
+/** What can be done with one capture or connection in the outbox. */
 final class ItemScreen extends ListScreen {
     private static final String CHANNELS = "Choose channels";
     private static final String RETRY = "Try again";
@@ -46,7 +46,7 @@ final class ItemScreen extends ListScreen {
     }
 
     protected String emptyText() {
-        return "This capture has left the outbox.";
+        return "This has left the outbox.";
     }
 
     protected int count() {
@@ -80,7 +80,9 @@ final class ItemScreen extends ListScreen {
         } else if (action == TITLE) {
             flow.editTitle(item);
         } else {
-            String question = flow.app.uploader.sending() == item || item.maybeSent
+            String question = item.kind == Item.CONNECT
+                    ? "Drop what is left of this change? What is done stays done."
+                    : flow.app.uploader.sending() == item || item.maybeSent
                     ? "Delete this capture? It may still appear on Are.na."
                     : "Delete this capture? It has not been sent.";
             ui().push(new ConfirmScreen("Delete", question, "Delete", "Keep", new Runnable() {
@@ -99,13 +101,14 @@ final class ItemScreen extends ListScreen {
         }
         // While it is being sent, or may have arrived, it must stay as it is.
         boolean settled = flow.app.uploader.sending() != item && !item.maybeSent;
-        if (settled) {
+        // What a block is to be connected to is chosen at the block.
+        if (settled && item.kind != Item.CONNECT) {
             actions.addElement(CHANNELS);
         }
         if (item.state == Item.FAILED) {
             actions.addElement(RETRY);
         }
-        if (item.kind != Item.NOTE) {
+        if (item.kind != Item.NOTE && item.kind != Item.CONNECT) {
             actions.addElement(item.kind == Item.VOICE ? PLAY
                     : item.kind == Item.FILE ? PICTURE : PHOTO);
         }
@@ -113,7 +116,9 @@ final class ItemScreen extends ListScreen {
             if (item.kind == Item.NOTE) {
                 actions.addElement(TEXT);
             }
-            actions.addElement(TITLE);
+            if (item.kind != Item.CONNECT) {
+                actions.addElement(TITLE);
+            }
         }
         actions.addElement(DELETE);
         return actions;

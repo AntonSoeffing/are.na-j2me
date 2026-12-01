@@ -138,7 +138,8 @@ public final class Previews {
             for (int x = 0; x < w; x++) {
                 to[x] = from[x * sw / w];
             }
-            g.drawRGB(to, 0, w, 0, y, w, 1, false);
+            // What is see-through stays white.
+            g.drawRGB(to, 0, w, 0, y, w, 1, true);
         }
         return result;
     }

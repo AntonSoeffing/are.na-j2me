@@ -68,7 +68,7 @@ abstract class ReviewScreen extends Screen {
         }
         if (item.title.length() > 0) {
             g.setColor(Theme.TEXT);
-            g.drawString(Text.fit(item.title, Theme.SMALL, width - 2 * Theme.MARGIN),
+            Text.draw(g, Text.fit(item.title, Theme.SMALL, width - 2 * Theme.MARGIN),
                     Theme.MARGIN, height - 2 * line - 2, Graphics.TOP | Graphics.LEFT);
         }
     }

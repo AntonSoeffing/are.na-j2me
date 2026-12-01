@@ -2,6 +2,7 @@ package arena.app;
 
 import arena.api.ArenaApi;
 import arena.api.Channel;
+import arena.api.Entry;
 import arena.api.User;
 import arena.files.PhoneFiles;
 import arena.media.Wav;
@@ -10,6 +11,7 @@ import arena.net.HttpClient;
 import arena.net.HttpStatusException;
 import arena.store.Account;
 import arena.store.ChannelList;
+import arena.store.DiskCache;
 import arena.store.Entropy;
 import arena.store.Item;
 import arena.store.Outbox;
@@ -18,15 +20,20 @@ import arena.store.Records;
 import arena.store.RmsBlobStore;
 import arena.store.SeedStore;
 import arena.store.TokenFile;
+import arena.sync.Cache;
 import arena.sync.ChannelCreation;
 import arena.sync.ChannelSync;
+import arena.sync.Feed;
+import arena.sync.Loader;
 import arena.sync.Uploader;
 import arena.tls.CertificateCache;
 import arena.tls.ServerCheckException;
+import arena.ui.Theme;
 import arena.ui.Ui;
 import java.io.IOException;
 import java.util.Timer;
 import java.util.TimerTask;
+import javax.microedition.rms.RecordStoreFullException;
 
 /**
  * The app's state and what can be done with it; the screens only show it.
@@ -42,6 +49,8 @@ public final class App implements Ui.KeyListener {
     public static final String RECENT_STORE = "recent";
     public static final String SETTINGS_STORE = "settings";
     public static final String NOTE_STORE = "note";
+    public static final String CACHE_STORE = "cache";
+    public static final String CACHE_LIST_STORE = "cachelist";
 
     /** The photo sizes on offer, width and height. */
     private static final int[][] PHOTO_SIZES = {{640, 480}, {1280, 960}, {1600, 1200}};
@@ -50,10 +59,28 @@ public final class App implements Ui.KeyListener {
     private static final int RETRY_DELAY = 1000;
     /** How long it is said that something has been sent. */
     public static final int SENT_SHOWN = 5000;
+    /* The limits of the cache on offer, in KB; 0 keeps nothing. */
+    private static final int[] CACHE_LIMITS = {0, 512, 1024, 2048, 4096};
+
+    /* How long a connection used for browsing is kept once unused. */
+    private static final int LINGER = 60000;
+    /* The room in memory for what was fetched lately. */
+    private static final int MEMORY_CACHE = 2 * 1024 * 1024;
+    private static final int MAX_NAME = 60;
 
     public final Entropy entropy;
     public final Outbox outbox;
     public final Uploader uploader;
+    /** Fetches what browsing and searching ask for. */
+    public final Loader pages;
+    /** Fetches their pictures, beside the pages. */
+    public final Loader pictures;
+    /** Pictures and pages of channels fetched before. */
+    public final Cache cache;
+    /* The columns of the grid of a channel's contents. */
+    private int columns = 3;
+    /* An index into CACHE_LIMITS; 1 MB until another is chosen. */
+    private int cacheLimit = 2;
     private final CertificateCache certificates;
     private final Dialer dialer;
     private final String deviceKey;
@@ -83,18 +110,51 @@ public final class App implements Ui.KeyListener {
         this.dialer = dialer;
         this.deviceKey = deviceKey;
         outbox = new Outbox(new RmsBlobStore(OUTBOX_STORE), new RmsBlobStore(PHOTO_STORE));
-        uploader = new Uploader(outbox, dialer, new Uploader.Source() {
-            public String token() {
-                return uploadToken();
-            }
-        }, RETRY_DELAY);
+        final RmsBlobStore cached = new RmsBlobStore(CACHE_STORE);
+        cache = new Cache(MEMORY_CACHE, new DiskCache(cached,
+                new RmsBlobStore(CACHE_LIST_STORE), new DiskCache.Room() {
+                    public long free() {
+                        return PhoneFiles.free();
+                    }
+
+                    public int store() throws IOException {
+                        return cached.room();
+                    }
+                }));
+        uploader = new Uploader(outbox, dialer, tokens(), RETRY_DELAY);
         uploader.setFiles(new PhoneFiles());
+        uploader.setDelivered(new Uploader.Delivered() {
+            public void changed(long[] ids) {
+                for (int i = 0; i < ids.length; i++) {
+                    cache.removeAll(Feed.key(ids[i]));
+                }
+            }
+        });
         uploader.setListener(new Runnable() {
             public void run() {
                 changed();
                 expireSent();
             }
         });
+        pages = new Loader(dialer, RETRY_DELAY, LINGER);
+        pictures = new Loader(dialer, RETRY_DELAY, LINGER);
+        Runnable fetched = new Runnable() {
+            public void run() {
+                saveCertificates();
+                changed();
+            }
+        };
+        pages.setListener(fetched);
+        pictures.setListener(fetched);
+    }
+
+    /** The token, whenever one may be sent. */
+    public Uploader.Source tokens() {
+        return new Uploader.Source() {
+            public String token() {
+                return currentToken();
+            }
+        };
     }
 
     /** Whom to tell when something shown on screen may have changed. */
@@ -102,26 +162,79 @@ public final class App implements Ui.KeyListener {
         this.listener = listener;
     }
 
+    /**
+     * The bytes free in the phone's memory and for a record store, each -1 if
+     * unknown. May wait on a permission prompt, so call it from a thread.
+     */
+    public long[] freeRoom() {
+        long records = -1;
+        try {
+            records = new RmsBlobStore(CACHE_STORE).room();
+        } catch (IOException ignored) {
+        }
+        return new long[] {PhoneFiles.free(), records};
+    }
+
     /** Reads what was saved. Call once, before anything else. */
     public synchronized void load() {
+        // Each on its own: one that fails, say for want of room, must not make
+        // the rest look lost.
         try {
             SeedStore.load(entropy);
-            certificates.restore(Records.read(CERTIFICATE_STORE));
-            account = Account.decode(Records.read(ACCOUNT_STORE), deviceKey);
-            if (account != null) {
-                channels = ChannelList.decode(Records.read(CHANNEL_STORE));
-            }
-            recents = Recents.decode(Records.read(RECENT_STORE));
-            byte[] settings = Records.read(SETTINGS_STORE);
-            if (settings != null && settings.length > 0 && settings[0] >= 0
-                    && settings[0] < PHOTO_SIZES.length) {
-                photoSize = settings[0];
-            }
-            // Saved before 0.4.3, the settings end after the photo size.
-            fullVoice = settings != null && settings.length > 1 && settings[1] == 1;
-            outbox.load();
         } catch (Exception e) {
             problem = "Storage error: " + e;
+        }
+        certificates.restore(stored(CERTIFICATE_STORE));
+        account = Account.decode(stored(ACCOUNT_STORE), deviceKey);
+        if (account != null) {
+            channels = ChannelList.decode(stored(CHANNEL_STORE));
+        }
+        recents = Recents.decode(stored(RECENT_STORE));
+        byte[] settings = stored(SETTINGS_STORE);
+        if (settings != null && settings.length > 0 && settings[0] >= 0
+                && settings[0] < PHOTO_SIZES.length) {
+            photoSize = settings[0];
+        }
+        // Saved before 0.4.3, the settings end after the photo size, before 0.6
+        // after the voice quality, before 0.7 after the columns and before 0.8
+        // after the theme.
+        fullVoice = settings != null && settings.length > 1 && settings[1] == 1;
+        if (settings != null && settings.length > 2 && settings[2] >= 1 && settings[2] <= 3) {
+            columns = settings[2];
+        }
+        Theme.setDark(settings != null && settings.length > 3 && settings[3] == 1);
+        if (settings != null && settings.length > 4 && settings[4] >= 0
+                && settings[4] < CACHE_LIMITS.length) {
+            cacheLimit = settings[4];
+        }
+        cache.setLimit(CACHE_LIMITS[cacheLimit] * 1024);
+        try {
+            outbox.load();
+        } catch (Exception e) {
+            problem = "Storage error: " + e.getMessage();
+        }
+    }
+
+    /* What a store holds, or null if nothing can be read from it. */
+    private byte[] stored(String name) {
+        try {
+            return Records.read(name);
+        } catch (Exception e) {
+            problem = "Storage error: " + e;
+            return null;
+        }
+    }
+
+    /*
+     * Stores what must be kept. If there is no room, the cache gives up its own
+     * and it is tried once more.
+     */
+    private void keep(String name, byte[] value) throws Exception {
+        try {
+            Records.write(name, value);
+        } catch (Exception full) {
+            cache.clear();
+            Records.write(name, value);
         }
     }
 
@@ -187,12 +300,41 @@ public final class App implements Ui.KeyListener {
 
     /** Keeps a note as a draft in the outbox. */
     public Item addNote(String text) throws IOException {
-        return outbox.add(newMark(), System.currentTimeMillis(), text, null);
+        try {
+            return outbox.add(newMark(), System.currentTimeMillis(), text, null);
+        } catch (IOException full) {
+            cache.clear();
+            return outbox.add(newMark(), System.currentTimeMillis(), text, null);
+        }
+    }
+
+    /** The most the cache may take, in KB. */
+    public synchronized int cacheLimit() {
+        return CACHE_LIMITS[cacheLimit];
+    }
+
+    public synchronized void nextCacheLimit() {
+        cacheLimit = (cacheLimit + 1) % CACHE_LIMITS.length;
+        cache.setLimit(CACHE_LIMITS[cacheLimit] * 1024);
+        saveSettings();
+        // On a thread: the free room is measured to see what has to go.
+        new Thread() {
+            public void run() {
+                cache.trim();
+                changed();
+            }
+        }.start();
     }
 
     /** Keeps a photo as a draft in the outbox. */
     public Item addPhoto(byte[] jpeg) throws IOException {
-        return outbox.add(newMark(), System.currentTimeMillis(), "", jpeg);
+        try {
+            return outbox.add(newMark(), System.currentTimeMillis(), "", jpeg);
+        } catch (IOException full) {
+            // What is cached can be fetched again; a capture cannot.
+            cache.clear();
+            return outbox.add(newMark(), System.currentTimeMillis(), "", jpeg);
+        }
     }
 
     /**
@@ -200,20 +342,36 @@ public final class App implements Ui.KeyListener {
      * is chosen.
      */
     public Item addVoice(byte[] wav) throws IOException {
-        return outbox.addVoice(newMark(), System.currentTimeMillis(),
-                isFullVoice() ? wav : Wav.compress(wav));
+        byte[] stored = isFullVoice() ? wav : Wav.compress(wav);
+        try {
+            return outbox.addVoice(newMark(), System.currentTimeMillis(), stored);
+        } catch (IOException full) {
+            cache.clear();
+        }
+        try {
+            return outbox.addVoice(newMark(), System.currentTimeMillis(), stored);
+        } catch (IOException full) {
+            if (stored != wav) {
+                throw full;
+            }
+            // Half the size may still fit, and is better than losing it.
+            return outbox.addVoice(newMark(), System.currentTimeMillis(), Wav.compress(wav));
+        }
     }
 
     /** Keeps a draft in the outbox for a picture file on the phone. */
     public Item addFile(String url, int size, int turn) throws IOException {
-        return outbox.addFile(newMark(), System.currentTimeMillis(), url, size, turn);
+        try {
+            return outbox.addFile(newMark(), System.currentTimeMillis(), url, size, turn);
+        } catch (IOException full) {
+            cache.clear();
+            return outbox.addFile(newMark(), System.currentTimeMillis(), url, size, turn);
+        }
     }
 
     /** Puts items in line for these channels and starts sending. */
     public void send(Item[] items, long[] channelIds) throws IOException {
-        for (int i = 0; i < items.length; i++) {
-            outbox.queue(items[i], channelIds);
-        }
+        outbox.queue(items, channelIds);
         synchronized (this) {
             recents = recents.after(channelIds);
             try {
@@ -223,6 +381,54 @@ public final class App implements Ui.KeyListener {
             }
         }
         uploader.kick();
+        changed();
+    }
+
+    /**
+     * Connects a block that is on Are.na to more channels and takes it out of
+     * others, by way of the outbox.
+     *
+     * @param removalIds for each of the removals, the connection's id, or 0
+     */
+    public void connect(Entry block, long[] added, long[] removals, long[] removalIds)
+            throws IOException {
+        String name = block.label().replace('\n', ' ');
+        if (name.length() == 0) {
+            name = "block " + block.id;
+        } else if (name.length() > MAX_NAME) {
+            name = name.substring(0, MAX_NAME);
+        }
+        Item item = outbox.addConnection(newMark(), System.currentTimeMillis(), block.id, name,
+                removals, removalIds);
+        if (added.length > 0) {
+            send(new Item[] {item}, added);
+        } else {
+            // Taking a block out is not sending to anywhere.
+            outbox.queue(item, added);
+            uploader.kick();
+            changed();
+        }
+    }
+
+    /**
+     * Adds a channel found by a search to the stored list, where it stays while
+     * it counts as recently used.
+     */
+    public void keepFound(Channel channel) {
+        synchronized (this) {
+            if (channels == null) {
+                return;
+            }
+            channels = channels.including(channel);
+            recents = recents.touched(channel.id);
+            try {
+                Records.write(CHANNEL_STORE, channels.encode());
+                Records.write(RECENT_STORE, recents.encode());
+            } catch (Exception e) {
+                // It can still be chosen now.
+                problem = "Could not store the channel list";
+            }
+        }
         changed();
     }
 
@@ -330,6 +536,22 @@ public final class App implements Ui.KeyListener {
         saveSettings();
     }
 
+    /** The columns of the grid of a channel's contents, from 1 to 3. */
+    public synchronized int gridColumns() {
+        return columns;
+    }
+
+    public synchronized void setGridColumns(int columns) {
+        this.columns = columns;
+        saveSettings();
+    }
+
+    public synchronized void toggleTheme() {
+        Theme.setDark(!Theme.isDark());
+        saveSettings();
+        changed();
+    }
+
     /** Whether recordings keep all 16 bits, at twice the size. */
     public synchronized boolean isFullVoice() {
         return fullVoice;
@@ -343,8 +565,8 @@ public final class App implements Ui.KeyListener {
     /* Call while synchronized. */
     private void saveSettings() {
         try {
-            Records.write(SETTINGS_STORE,
-                    new byte[] {(byte) photoSize, (byte) (fullVoice ? 1 : 0)});
+            keep(SETTINGS_STORE, new byte[] {(byte) photoSize, (byte) (fullVoice ? 1 : 0),
+                    (byte) columns, (byte) (Theme.isDark() ? 1 : 0), (byte) cacheLimit});
         } catch (Exception e) {
             problem = "Could not save the setting";
         }
@@ -447,7 +669,9 @@ public final class App implements Ui.KeyListener {
             throw new IOException(TokenFile.NAME + " does not hold a token");
         }
         stopRefresh();
-        uploader.stop();
+        stopNetwork();
+        // It may be another account's.
+        cache.clear();
         synchronized (this) {
             try {
                 Records.delete(CHANNEL_STORE);
@@ -468,7 +692,8 @@ public final class App implements Ui.KeyListener {
     /** Removes the token and everything fetched with it. */
     public void forget() {
         stopRefresh();
-        uploader.stop();
+        stopNetwork();
+        cache.clear();
         synchronized (this) {
             account = null;
             channels = null;
@@ -503,7 +728,8 @@ public final class App implements Ui.KeyListener {
             }
         }
         stopRefresh();
-        uploader.stop();
+        stopNetwork();
+        cache.flush();
         saveSeed();
         saveCertificates();
     }
@@ -524,7 +750,13 @@ public final class App implements Ui.KeyListener {
         }, SENT_SHOWN + 100);
     }
 
-    private synchronized String uploadToken() {
+    private void stopNetwork() {
+        uploader.stop();
+        pages.stop();
+        pictures.stop();
+    }
+
+    private synchronized String currentToken() {
         return account != null && entropy.isReady() ? account.token : null;
     }
 
@@ -600,7 +832,10 @@ public final class App implements Ui.KeyListener {
         return minutes / (24 * 60) + " days ago";
     }
 
-    private static String describe(Throwable e) {
+    static String describe(Throwable e) {
+        if (e instanceof RecordStoreFullException) {
+            return "Not enough room on the phone";
+        }
         if (e instanceof ServerCheckException) {
             return e.getMessage();
         }
@@ -644,6 +879,7 @@ public final class App implements Ui.KeyListener {
 
         public void run() {
             String failure = null;
+            String doing = "asking for the user";
             try {
                 ArenaApi api = new ArenaApi(http, owner.token);
                 long userId = owner.userId;
@@ -652,9 +888,15 @@ public final class App implements Ui.KeyListener {
                     userId = user.id;
                     keep(new Account(owner.token, user.id, user.name));
                 }
-                keep(ChannelSync.fetch(api, userId, this));
+                doing = "fetching channels";
+                ChannelList fetched = ChannelSync.fetch(api, userId, this);
+                doing = "storing channels";
+                keep(fetched);
             } catch (Throwable e) {
                 failure = describe(e);
+                if (!(e instanceof IOException)) {
+                    failure += " (" + doing + ")";
+                }
             } finally {
                 http.close();
                 finish(failure);
@@ -685,8 +927,13 @@ public final class App implements Ui.KeyListener {
                 if (refresh != this) {
                     return;
                 }
-                channels = list;
-                Records.write(CHANNEL_STORE, list.encode());
+                channels = list.keeping(channels, recents.used);
+                try {
+                    App.this.keep(CHANNEL_STORE, channels.encode());
+                } catch (Exception e) {
+                    // Good for this run, at least.
+                    throw new IOException("No room to store the channel list");
+                }
             }
         }
 

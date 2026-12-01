@@ -1,8 +1,5 @@
 package arena.app;
 
-import arena.store.Account;
-import arena.store.ChannelList;
-import arena.store.Entropy;
 import arena.ui.ListScreen;
 import arena.ui.Theme;
 import java.util.Vector;
@@ -17,6 +14,9 @@ public final class MenuScreen extends ListScreen {
     private static final String VOICE = "Voice quality";
     private static final String IMPORT = "Import token";
     private static final String FORGET = "Remove token";
+    private static final String THEME = "Theme";
+    private static final String LIMIT = "Cache limit";
+    private static final String CLEAR = "Clear cache";
     private static final String ABOUT = "About";
 
     private final Flow flow;
@@ -49,7 +49,7 @@ public final class MenuScreen extends ListScreen {
             ui().replace(this, new OutboxScreen(flow));
         } else if (item == REFRESH) {
             app.refresh();
-            ui().replace(this, new ChannelsScreen(app));
+            ui().replace(this, new ChannelsScreen(flow));
         } else if (item == STOP) {
             app.stopRefresh();
             ui().remove(this);
@@ -57,6 +57,12 @@ public final class MenuScreen extends ListScreen {
             app.nextPhotoSize();
         } else if (item == VOICE) {
             app.toggleVoiceQuality();
+        } else if (item == THEME) {
+            app.toggleTheme();
+        } else if (item == LIMIT) {
+            app.nextCacheLimit();
+        } else if (item == CLEAR) {
+            app.cache.clear();
         } else if (item == IMPORT) {
             ui().replace(this, new SetupScreen(app));
         } else if (item == FORGET) {
@@ -68,7 +74,7 @@ public final class MenuScreen extends ListScreen {
                         }
                     }));
         } else {
-            ui().replace(this, new MessageScreen("About", about()));
+            ui().replace(this, new AboutScreen(app));
         }
     }
 
@@ -80,6 +86,9 @@ public final class MenuScreen extends ListScreen {
         }
         items.addElement(SIZE);
         items.addElement(VOICE);
+        items.addElement(THEME);
+        items.addElement(LIMIT);
+        items.addElement(CLEAR);
         items.addElement(IMPORT);
         if (app.account() != null) {
             items.addElement(FORGET);
@@ -99,20 +108,16 @@ public final class MenuScreen extends ListScreen {
         if (item == VOICE) {
             return VOICE + (app.isFullVoice() ? ": 16 bit" : ": normal");
         }
+        if (item == THEME) {
+            return THEME + (Theme.isDark() ? ": dark" : ": light");
+        }
+        if (item == LIMIT) {
+            int kb = app.cacheLimit();
+            return LIMIT + ": " + (kb == 0 ? "off" : kb < 1024 ? kb + " KB" : kb / 1024 + " MB");
+        }
+        if (item == CLEAR) {
+            return CLEAR + " (" + (app.cache.stored() + 1023) / 1024 + " KB)";
+        }
         return item;
-    }
-
-    private String about() {
-        Account account = app.account();
-        ChannelList channels = app.channels();
-        Runtime runtime = Runtime.getRuntime();
-        String who = account == null ? "not set up"
-                : account.userName.length() == 0 ? "not checked yet" : account.userName;
-        return "Are.na for the W910i\n\nAccount: " + who
-                + "\nChannels stored: " + (channels == null ? 0 : channels.size())
-                + "\nIn the outbox: " + app.outbox.all().length
-                + "\nRandom keys: " + app.entropy.keyCount() + " of " + Entropy.KEYS_NEEDED
-                + "\nMemory: " + runtime.freeMemory() / 1024 + " KB free of "
-                + runtime.totalMemory() / 1024 + " KB";
     }
 }

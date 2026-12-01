@@ -18,6 +18,8 @@ public final class Ui extends Canvas {
     private final KeyListener listener;
     /* What the camera key does on screens that do not use it. */
     private Runnable cameraAction;
+    /* What went wrong in a screen, shown until the next key; or null. */
+    private String failure;
     /* The screen last found on top, and whether the canvas is on display. */
     private Screen front;
     private boolean visible;
@@ -25,6 +27,22 @@ public final class Ui extends Canvas {
     public Ui(KeyListener listener) {
         this.listener = listener;
         setFullScreenMode(true);
+    }
+
+    /** An error in a screen that has not been read yet, or null. */
+    public String failure() {
+        return failure;
+    }
+
+    private void failed(Screen screen, Throwable e) {
+        String where;
+        try {
+            where = screen.title();
+        } catch (Throwable again) {
+            where = screen.getClass().getName();
+        }
+        failure = "Error in " + where + ": " + e;
+        System.out.println(failure);
     }
 
     public void setCameraAction(Runnable cameraAction) {
@@ -150,7 +168,7 @@ public final class Ui extends Canvas {
         }
         g.setFont(Theme.BOLD);
         g.setColor(Theme.TEXT);
-        g.drawString(Text.fit(screen.title(), Theme.BOLD, room), Theme.MARGIN, 4,
+        Text.draw(g, Text.fit(screen.title(), Theme.BOLD, room), Theme.MARGIN, 4,
                 Graphics.TOP | Graphics.LEFT);
         g.setColor(Theme.LINE);
         g.drawLine(0, header - 1, width, header - 1);
@@ -169,13 +187,42 @@ public final class Ui extends Canvas {
         }
 
         int content = height - header - footer;
-        g.setClip(0, header, width, content);
+        int clipX = g.getClipX();
+        int clipY = g.getClipY();
+        int clipWidth = g.getClipWidth();
+        int clipHeight = g.getClipHeight();
+        // Narrowed, not set: only a part may be wanted.
+        g.clipRect(0, header, width, content);
         g.translate(0, header);
         g.setFont(Theme.MEDIUM);
         g.setColor(Theme.TEXT);
-        screen.paint(g, width, content);
+        // Where it went back to, should the screen fail halfway through.
+        int x = g.getTranslateX();
+        int y = g.getTranslateY();
+        try {
+            screen.paint(g, width, content);
+        } catch (Throwable e) {
+            failed(screen, e);
+        }
+        g.translate(x - g.getTranslateX(), y - g.getTranslateY());
         g.translate(0, -header);
-        g.setClip(0, 0, width, height);
+        g.setClip(clipX, clipY, clipWidth, clipHeight);
+        if (failure != null) {
+            g.setClip(0, header, width, content);
+            g.setColor(Theme.BACKGROUND);
+            g.fillRect(0, height - footer - 4 * Theme.SMALL.getHeight(), width,
+                    4 * Theme.SMALL.getHeight());
+            g.setFont(Theme.SMALL);
+            g.setColor(Theme.PRIVATE);
+            Text.paragraph(g, failure, Theme.MARGIN,
+                    height - footer - 4 * Theme.SMALL.getHeight(), width - 2 * Theme.MARGIN);
+            g.setClip(clipX, clipY, clipWidth, clipHeight);
+        }
+    }
+
+    /** Has a part of the screen's content drawn again, which is quicker. */
+    public void repaintContent(int x, int y, int width, int height) {
+        repaint(x, contentTop() + y, width, height);
     }
 
     protected void keyPressed(int code) {
@@ -214,12 +261,21 @@ public final class Ui extends Canvas {
     }
 
     private void dispatch(int key) {
+        failure = null;
         Screen screen = top();
-        if (screen != null && !screen.key(key)) {
-            if (key == Keys.SOFT_RIGHT) {
+        if (screen != null) {
+            boolean used = false;
+            try {
+                used = screen.key(key);
+                if (!used && key == Keys.CAMERA && cameraAction != null) {
+                    cameraAction.run();
+                }
+            } catch (Throwable e) {
+                failed(screen, e);
+            }
+            // Back works even from a screen that fails.
+            if (!used && key == Keys.SOFT_RIGHT) {
                 remove(screen);
-            } else if (key == Keys.CAMERA && cameraAction != null) {
-                cameraAction.run();
             }
         }
         repaint();

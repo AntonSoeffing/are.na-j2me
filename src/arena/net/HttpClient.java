@@ -28,6 +28,7 @@ public final class HttpClient {
     /* More unread body than this and a new connection is cheaper. */
     private static final int MAX_DRAIN = 32 * 1024;
     private static final int CHUNK = 4096;
+    private static final int MAX_DETAIL = 512;
     /*
      * The socket may take a body faster than the network sends it. Allow for
      * this many bytes per second when waiting for the reply to an upload.
@@ -277,8 +278,12 @@ public final class HttpClient {
         } while (status < 200);
 
         if (status >= 300) {
-            // The body of an error is of no use, so the connection goes with it.
-            throw new HttpStatusException(status, retryAfter);
+            // Of the bodies of errors only one is of use, and the connection goes
+            // with all of them.
+            String detail = status == 422 && !gzip ? start(new BodyStream(input,
+                    chunked ? BodyStream.CHUNKED : length < 0 ? BodyStream.UNTIL_CLOSE : length))
+                    : "";
+            throw new HttpStatusException(status, retryAfter, detail);
         }
         if (status == 204) {
             length = 0;
@@ -291,8 +296,32 @@ public final class HttpClient {
         BodyStream body = new BodyStream(input, length);
         InputStream decoded = gzip && length != 0
                 ? (InputStream) new GzipInputStream(body) : body;
-        handler.handle(new HttpResponse(status, decoded));
+        handler.handle(new HttpResponse(status,
+                !gzip && length >= 0 ? length : -1, decoded));
         return !close && drain(body);
+    }
+
+    /* The first characters of an error's body, as far as they can be had. */
+    private static String start(InputStream body) {
+        byte[] bytes = new byte[MAX_DETAIL];
+        int length = 0;
+        try {
+            while (length < bytes.length) {
+                int n = body.read(bytes, length, bytes.length - length);
+                if (n < 0) {
+                    break;
+                }
+                length += n;
+            }
+        } catch (IOException ignored) {
+            // The status has arrived, which is the part that counts.
+        }
+        // Byte for byte: the phone throws on text that ends within a character.
+        char[] chars = new char[length];
+        for (int i = 0; i < length; i++) {
+            chars[i] = (char) (bytes[i] & 255);
+        }
+        return new String(chars);
     }
 
     /* Reads what the handler left. Its result stands even if this fails. */

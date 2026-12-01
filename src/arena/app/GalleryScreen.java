@@ -26,6 +26,8 @@ final class GalleryScreen extends Screen {
     /* The width of the frame around the picture under the cursor. */
     private static final int FRAME = 3;
     private static final int SCROLL_BAR = 3;
+    /* The room at each side of the grid; the scroll bar is in the right one. */
+    private static final int SIDE_MARGIN = SCROLL_BAR + 1;
     private static final int BOX = 13;
     /* Small views kept: more than the two pages that are wanted at a time. */
     private static final int KEPT = 48;
@@ -89,10 +91,15 @@ final class GalleryScreen extends Screen {
         g.drawLine(0, height, width, height);
         g.setFont(Theme.SMALL);
         g.setColor(Theme.MUTED);
-        g.drawString(Text.fit(footer(all[selected]), Theme.SMALL, width - 2 * Theme.MARGIN),
+        Text.draw(g, Text.fit(footer(all[selected]), Theme.SMALL, width - 2 * Theme.MARGIN),
                 Theme.MARGIN, height + 3, Graphics.TOP | Graphics.LEFT);
 
-        int cell = (width - SCROLL_BAR) / COLUMNS;
+        int cell = (width - 2 * SIDE_MARGIN) / COLUMNS;
+        // The same room on both sides.
+        if ((width - cell * COLUMNS) % 2 != 0) {
+            cell--;
+        }
+        int edge = (width - cell * COLUMNS) / 2;
         // Room for a picture of the camera's shape, 4 by 3.
         int cellHeight = (cell - 2 * FRAME) * 3 / 4 + 2 * FRAME;
         int total = (all.length + COLUMNS - 1) / COLUMNS;
@@ -109,8 +116,8 @@ final class GalleryScreen extends Screen {
             first = Math.max(Math.min(first, total - rows), 0);
         }
         for (int i = first * COLUMNS; i < all.length && i < (first + rows) * COLUMNS; i++) {
-            paintCell(g, all[i], i, (i % COLUMNS) * cell, (i / COLUMNS - first) * cellHeight,
-                    cell, cellHeight);
+            paintCell(g, all[i], i, edge + (i % COLUMNS) * cell,
+                    (i / COLUMNS - first) * cellHeight, cell, cellHeight);
         }
         if (total > rows) {
             int whole = rows * cellHeight;
@@ -140,7 +147,7 @@ final class GalleryScreen extends Screen {
             // The name is all there is to tell it by.
             g.setFont(Theme.SMALL);
             g.setColor(Theme.MUTED);
-            g.drawString(Text.fit(picture.name, Theme.SMALL, inner - 2), x + width / 2,
+            Text.draw(g, Text.fit(picture.name, Theme.SMALL, inner - 2), x + width / 2,
                     y + (height - Theme.SMALL.getHeight()) / 2,
                     Graphics.TOP | Graphics.HCENTER);
         }

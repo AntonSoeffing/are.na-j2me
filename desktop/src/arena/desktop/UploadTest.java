@@ -454,11 +454,16 @@ public final class UploadTest {
         equal(longText, all[1].text, "long note");
         check(Arrays.equals(box.media(read), new byte[] {1, 2, 3}), "photo");
 
-        // The one tried least goes first, then the oldest.
+        // The one tried least goes first; among those, the one queued last.
         box.queue(all[1], new long[] {7});
         check(box.next() == all[1], "fewest tries");
         read.attempts = 0;
-        check(box.next() == all[1], "oldest");
+        check(box.next() == all[1], "queued last");
+        box.retry(read);
+        check(box.next() == read, "tried again, so ahead");
+        box.queue(all[1], new long[] {7});
+        check(box.next() == all[1] && all[1].queued > read.queued, "and the other way");
+
         check(box.count(Item.QUEUED) == 2 && box.count(Item.DRAFT) == 0, "counts");
         box.retry(read);
         check(read.attempts == 0 && read.problem.length() == 0 && read.maybeSent,
@@ -468,6 +473,37 @@ public final class UploadTest {
         box.save(read);
         box.remove(read);
         check(items.entries.size() == 1 && media.entries.isEmpty() && read.removed, "removed");
+
+        // What has just been captured goes ahead of what waits; pictures queued
+        // together go in the order they were made, also after a restart.
+        MemoryStore line = new MemoryStore();
+        MemoryStore kept = new MemoryStore();
+        Outbox waiting = new Outbox(line, kept);
+        Item old = waiting.add("o", 1, "old", null);
+        waiting.queue(old, new long[] {1});
+        Item[] pictures = {waiting.addFile("a", 2, "file:///a.jpg", 1, 0),
+            waiting.addFile("b", 3, "file:///b.jpg", 1, 0),
+            waiting.addFile("c", 4, "file:///c.jpg", 1, 0)};
+        waiting.queue(pictures, new long[] {1, 2});
+        check(pictures[0].queued == pictures[2].queued && pictures[0].queued > old.queued,
+                "one turn");
+        Item latest = waiting.add("n", 5, "new", null);
+        waiting.queue(latest, new long[] {1});
+        waiting = new Outbox(line, kept);
+        waiting.load();
+        String order = "";
+        for (Item next = waiting.next(); next != null; next = waiting.next()) {
+            order += next.mark;
+            waiting.remove(next);
+        }
+        equal("nabco", order, "newest first, each batch in order");
+
+        // An empty outbox gives the photos' store back.
+        Outbox one = new Outbox(new MemoryStore(), kept);
+        kept.add(new byte[] {1});
+        Item photo2 = one.add("p", 1, "", new byte[] {2});
+        one.remove(photo2);
+        check(kept.entries.isEmpty(), "store emptied");
 
         // A photo without a description is cleared away.
         media.add(new byte[] {9});

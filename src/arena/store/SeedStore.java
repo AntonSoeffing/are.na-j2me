@@ -15,24 +15,32 @@ public final class SeedStore {
      * seed is not used twice even if the app is killed. Call at start-up.
      */
     public static void load(Entropy pool) throws RecordStoreException {
-        RecordStore store = RecordStore.openRecordStore(NAME, true);
         try {
-            if (store.getNumRecords() > 0) {
-                pool.restore(store.getRecord(1));
+            RecordStore store = RecordStore.openRecordStore(NAME, true);
+            try {
+                if (store.getNumRecords() > 0) {
+                    pool.restore(store.getRecord(1));
+                }
+                write(store, pool);
+            } finally {
+                store.closeRecordStore();
             }
-            write(store, pool);
-        } finally {
-            store.closeRecordStore();
+        } catch (RuntimeException e) {
+            throw Records.failure(NAME, e);
         }
     }
 
     /** Stores what has been collected since load(). Call before exiting. */
     public static void save(Entropy pool) throws RecordStoreException {
-        RecordStore store = RecordStore.openRecordStore(NAME, true);
         try {
-            write(store, pool);
-        } finally {
-            store.closeRecordStore();
+            RecordStore store = RecordStore.openRecordStore(NAME, true);
+            try {
+                write(store, pool);
+            } finally {
+                store.closeRecordStore();
+            }
+        } catch (RuntimeException e) {
+            throw Records.failure(NAME, e);
         }
     }
 

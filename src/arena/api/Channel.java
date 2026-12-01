@@ -16,14 +16,30 @@ public final class Channel {
     public final int contents;
     /** Seconds since 1970, or 0 if unknown. */
     public final long updated;
+    /**
+     * Found by a search, not listed among the user's own. Such a channel is kept
+     * in the stored list while it counts as recently used.
+     */
+    public final boolean found;
 
     public Channel(long id, String title, String slug, int visibility, int contents,
             long updated) {
+        this(id, title, slug, visibility, contents, updated, false);
+    }
+
+    private Channel(long id, String title, String slug, int visibility, int contents,
+            long updated, boolean found) {
         this.id = id;
         this.title = title;
         this.slug = slug;
         this.visibility = visibility;
         this.contents = contents;
         this.updated = updated;
+        this.found = found;
+    }
+
+    /** This channel as one found by a search. */
+    public Channel asFound() {
+        return new Channel(id, title, slug, visibility, contents, updated, true);
     }
 }

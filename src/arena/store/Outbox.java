@@ -83,6 +83,24 @@ public final class Outbox {
         return keep(item, null);
     }
 
+    /**
+     * Keeps a draft for connecting a block that is on Are.na already, or for
+     * taking it out of channels.
+     *
+     * @param name       what to call it in the list
+     * @param removals   the channels it is to be taken out of
+     * @param removalIds for each of those, the connection's id, or 0
+     */
+    public synchronized Item addConnection(String mark, long now, long block, String name,
+            long[] removals, long[] removalIds) throws IOException {
+        Item item = draft(Item.CONNECT, mark, now);
+        item.block = block;
+        item.text = name;
+        item.removals = removals;
+        item.removalIds = removalIds;
+        return keep(item, null);
+    }
+
     private static Item draft(int kind, String mark, long now) {
         Item item = new Item();
         item.kind = kind;
@@ -119,18 +137,42 @@ public final class Outbox {
 
     /** Puts an item in line to be sent to these channels. */
     public synchronized void queue(Item item, long[] channels) throws IOException {
-        long[] copy = new long[channels.length];
-        System.arraycopy(channels, 0, copy, 0, channels.length);
-        item.channels = copy;
-        retry(item);
+        queue(new Item[] {item}, channels);
     }
 
-    /** Puts a failed or waiting item in line again. */
+    /**
+     * Puts items in line together, ahead of all that is waiting. Among
+     * themselves they are sent in the order they were made.
+     */
+    public synchronized void queue(Item[] together, long[] channels) throws IOException {
+        long turn = latest() + 1;
+        for (int i = 0; i < together.length; i++) {
+            long[] copy = new long[channels.length];
+            System.arraycopy(channels, 0, copy, 0, channels.length);
+            together[i].channels = copy;
+            line(together[i], turn);
+        }
+    }
+
+    /** Puts a failed or waiting item in line again, ahead of the others. */
     public synchronized void retry(Item item) throws IOException {
+        line(item, latest() + 1);
+    }
+
+    private void line(Item item, long turn) throws IOException {
         item.state = Item.QUEUED;
+        item.queued = turn;
         item.attempts = 0;
         item.problem = "";
         save(item);
+    }
+
+    private long latest() {
+        long latest = 0;
+        for (int i = 0; i < list.size(); i++) {
+            latest = Math.max(latest, ((Item) list.elementAt(i)).queued);
+        }
+        return latest;
     }
 
     public synchronized void remove(Item item) throws IOException {
@@ -143,6 +185,10 @@ public final class Outbox {
         list.removeElement(item);
         if (item.media != 0) {
             media.delete(item.media);
+        }
+        if (list.isEmpty()) {
+            // Deleted records may keep their room; an empty store need not.
+            media.deleteAll();
         }
     }
 
@@ -174,15 +220,16 @@ public final class Outbox {
     }
 
     /**
-     * The queued item to send next: of those tried the fewest times, the
-     * oldest. One that keeps failing so does not hold up the others.
+     * The queued item to send next: of those tried the fewest times, the one put
+     * in line last, and of those put there together the first made. So what has
+     * just been done goes first, and one that keeps failing holds nothing up.
      */
     public synchronized Item next() {
         Item best = null;
         for (int i = 0; i < list.size(); i++) {
             Item item = (Item) list.elementAt(i);
-            if (item.state == Item.QUEUED
-                    && (best == null || item.attempts < best.attempts)) {
+            if (item.state == Item.QUEUED && (best == null || item.attempts < best.attempts
+                    || (item.attempts == best.attempts && item.queued > best.queued))) {
                 best = item;
             }
         }
