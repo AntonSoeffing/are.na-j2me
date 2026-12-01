@@ -2,22 +2,31 @@
 
 Read with `PLAN.md` (design) and `device-notes.md` (measurements from the phone).
 
-## Next: M6
-M0 to M5 are done and in `master`, as app **0.8.0**: tested on the PC and in the emulator, and **the user reported on 2026-12-01 that it works on the phone**. Start M6 on a new branch from `master`.
+## Transcription of voice memos
+Asked for by the user after M5. A Cloudflare Worker, `arena-transcribe`, in `worker/` (read its `README.md`). **Deployed and running since 2026-12-01** on the user's Cloudflare account; the app is unchanged. **The user reported on 2026-12-01 that it works**; merged into `master`.
+- What it does (the user's choice, so that the words show in the grid): a new voice memo gets a **text block** in the channels it is in, and a minute later the recording is moved to the private channel **`memo archive`** (id 6082343) and lives only there.
+- Tested: 20 tests against a made-up Are.na (`node --test worker/test/transcribe.test.mjs`). Whisper's text of two real memos of the user's was judged good. Deployed, with test memos in the test channel: both steps worked; a 19 s memo was finished 102 s after upload.
+- Processor time on the free plan (limit 10 ms a run): 6 to 7 ms for most runs, the 2 minute one included; one run of a short memo took 13 ms and was let through. A cut-off run is retried, 3 times at most.
+- It takes up recordings from 2026-12-01 15:58 UTC on (`SINCE`); older ones only if the user wants that. The user needs no list of names (`WORDS`): they check transcripts by hand.
+- Changes to the Worker go live with `npx wrangler deploy` from `worker/`, not by merging.
+- The test channel holds ten blocks "Transcription check..." (memos and their texts) that may be deleted. Two earlier recordings of the user's there have the text as their description, from the first version.
+- Its Are.na token is a second one, in `cloudflare-transcript-token.txt` on `RMT-01` (despite the name an Are.na token), stored at Cloudflare as the secret `ARENA_TOKEN`. Wrangler is logged in on that PC only.
 
-The user flashed the phone on 2026-12-01 (debranding, done outside this project's work), which wipes it: the root certificate (`signing\phone\arena-ca2.cer` with `default_upgrade.xml`, see `device-notes.md`) and the app have to be there again. `device-notes.md` still describes the old firmware.
+## Next: M6
+M0 to M5 are done and in `master`, as app **0.8.0**: tested on the PC and in the emulator, and **the user reported on 2026-12-01 that it works on the phone**. No fix is waiting.
+
+M6, "hardening" in `PLAN.md`: memory and heap tuning, error and offline screens, battery (close sockets when idle), install docs. Start it on a new branch from `master`, and give the next phone build a higher version than 0.8.0. Also asked for by the user, not scheduled: a settings screen with a choice of start screen (photo size, voice quality, theme and cache limit are in the menu until then).
+
+The user flashed the phone on 2026-12-01 (debranding, done outside this project's work), which wiped it. 0.8.0 was copied back afterwards and works. Another flash would again need the root certificate (`signing\phone\arena-ca2.cer` with `default_upgrade.xml`, see `device-notes.md`), the app and the token file. The firmware at the top of `device-notes.md` is the one from before.
 
 **Reported after 0.7.0, not reproduced:** recording a memo with the storage full, it was not saved and a NullPointerException appeared on the home screen. The emulator handles full storage cleanly, so it is something the phone does. 0.8.0 turns whatever the record stores throw into ordinary errors, no longer lets one failed store at start-up drop the rest, catches errors in screens and shows where they happened ("Error in ..."), and keeps room free. Ask the user for the exact words if it shows again. The record store does overstate its room, by about 2.4 MB (`device-notes.md`), so the 0.7.0 cache, which went by that figure alone, could well have filled the storage. That does not show where the exception came from.
 
-Not reported yet; ask when convenient and record in `device-notes.md`:
+Not reported in detail from the phone (the user said only that 0.8.0 works); ask when convenient and record in `device-notes.md`:
 - The permission question for reading files may come while browsing (free room is measured); "never ask again".
 - Record a memo with little room left. Captures after the cache has been cleared.
 - Tabs ("Network", "Connections 12"): nothing cut short. Outbox: the newest goes first.
-- Still open from earlier: GIF speed, dark mode, cache without a connection, many connections at once.
-
-Then M6 (see `PLAN.md`). Open from M4, not reported from the phone: a 2 minute recording (about 2 MB in 16 bit, kept in RMS), how long the gallery takes to list many pictures, pictures on the memory card. A memory card would give the cache more room; it only uses the phone's memory.
-
-Later, asked for by the user: a settings screen (with a choice of start screen). Photo size, voice quality, theme and cache limit are in the menu until then.
+- GIF speed, cache without a connection, many connections at once.
+- From M4: a 2 minute recording (about 2 MB in 16 bit, kept in RMS), how long the gallery takes to list many pictures, pictures on the memory card. A memory card would give the cache more room; it only uses the phone's memory.
 
 ## Two computers
 The user works on this project from two PCs.
@@ -65,13 +74,13 @@ The user works on this project from two PCs.
 - **0.4.3:**
   - Menu, "Voice quality": normal (mu-law, about 8 KB a second) or 16 bit (as recorded, twice that). The phone records at 8000 Hz either way. The setting is the second byte of the `settings` store.
 
-- **M5 (browsing), app 0.5.0:**
+- **M5 (browsing), app 0.5.0 to 0.8.0.** First as built; the later entries change parts of it:
   - `app/ChannelsScreen`: T9 digit search, "Search blocks..." above the channels, centre opens a channel.
-  - `app/ContentsScreen`: a grid of three columns for a channel (top of the channel first) or search results (`#` changes between best match and newest). 24 a page, the next one asked for as the end comes near. Channels inside open the same way. `*` tries failed pictures again.
-  - `app/EntryScreen`: picture and words, up and down scroll, left and right go to the neighbouring blocks, "Connect", `#` as last time.
+  - `app/ContentsScreen`: a grid for a channel (top of the channel first) or search results (`#` changes between best match and newest). 24 a page, the next one asked for as the end comes near. Channels inside open the same way. `*` tries failed pictures again.
+  - `app/EntryScreen`: one block; left and right on its square go to the neighbouring blocks, "Connect", `#` as last time.
   - "Connect to..." goes through the outbox (`Item.CONNECT`), one request per channel. Nothing is preselected in its picker.
   - A channel chosen from a server search is stored in the channel list, marked `found`, and survives refreshes while it is among the 8 recent ones.
-  - `sync/Loader` (one thread, a connection per host, closed after 60 s unused) runs twice, for pages and for pictures. `sync/Feed`, `sync/PictureTask`, `sync/ChannelSearch` need no MIDP and are tested on the PC. 1 MB of picture files is cached in memory.
+  - `sync/Loader` (one thread, a connection per host, closed after 60 s unused) runs twice, for pages and for pictures. It and the rest of `sync` need no MIDP and are tested on the PC.
 
 - **0.6.0** (feedback on 0.5.0):
   - **Cache:** `sync/Cache` is 2 MB in memory over `store/DiskCache` in RMS (stores `cache`, `cachelist`). It holds picture files and channel pages. A channel seen before shows at once; its first page is then checked, and further cached pages are used only if it is unchanged (`sync/Feed`). `0` in a grid reloads. Cleared with the token, from the menu, and when a capture finds no room.
@@ -121,7 +130,7 @@ The user works on this project from two PCs.
 - Premium limits: 300 reads and 60 writes per 60 s (`x-ratelimit-*` headers).
 - The token file is in the project root and ignored by git. Never print it. With curl, pass the header through `-K -`.
 - Pictures (measured 2026-11-30): the original keeps its type (`image.src`, `content_type`). `image.small` (at most 400 x 400) of a JPEG, PNG or WebP is **JPEG bytes** from `images.are.na`, though a PNG or WebP one is still labelled with its own type; of an SVG it is PNG; WebP only comes if the request's `Accept` asks for it, so the app sends none. Resized photos arrive already upright.
-- Of a **GIF**, `small` is the original file, up to several MB, on `d2w9rnfcy7mm78.cloudfront.net` (certificate from a pinned Amazon issuer). `media/WebPicture` reads its first frame and drops the connection. curl's own User-Agent got a WAF challenge there (status 202, empty); ours did not.
+- Of a **GIF**, `small` is the original file, up to several MB, on `d2w9rnfcy7mm78.cloudfront.net` (certificate from a pinned Amazon issuer). Since 0.7.0 the app asks for resized ones instead (next line); if that is refused, `media/WebPicture` reads the original's first frame and drops the connection. curl's own User-Agent got a WAF challenge there (status 202, empty); ours did not.
 - `images.are.na/<base64>` takes `{"bucket":"arena_images","key":...,"edits":{...}}` with any `resize`; not part of the documented API (measured 2026-11-30). A 71 px thumbnail is 0.6-1.5 KB. For a GIF's key (the path of its `cloudfront.net` address), a resize alone gives a resized **animated** GIF (640 px, 1.7 MB becomes 160 px, 83 KB; 2-11 s the first time), `"toFormat":"jpeg"` its first frame (with only a `jpeg` edit it gives all frames in one tall strip). Without `"rotate":null` a photo comes unrotated with its EXIF.
 - `/v3/channels/{id}` has counts, owner and dates; the number of followers is `meta.total_count` of `/followers`.
 - `/v3/channels/{id}/contents`: `sort=position_desc` is the order of the website, newest on top. 24 entries: 78 KB plain, 5.5 KB gzip.
@@ -129,6 +138,7 @@ The user works on this project from two PCs.
 - `POST /v3/connections` for a block already in the channel: 422, "... must be unique within the scope of a channel". `ArenaApi.connect` counts that as done.
 - `/v3/search`: results have `can.add_to` for channels.
 - Uploads: `audio/amr`, `audio/3gpp`, `video/3gpp`, `audio/aac` and `application/octet-stream` are refused at presign ("Unsupported content type"). `audio/wav`, `audio/mpeg`, `audio/mp4` and `video/mp4` are accepted. A WAV file, PCM or mu-law, becomes an `Attachment` block served as `audio/x-wav`. The user checked on 2026-11-30 that a test tone sent this way can be heard on are.na.
+- Voice memos are transcribed and filed by a Worker outside the app (above).
 - Test uploads go only to the private channel `are.na-j2me-test` (id 6075269). Write access is confirmed. It holds test blocks, among them test tones (`W910i-wav-check`, `W910i-mulaw-check`).
 
 **Performance**

@@ -1,0 +1,20 @@
+// The transcription Worker. See README.md.
+{
+  "name": "arena-transcribe",
+  "main": "src/index.mjs",
+  "compatibility_date": "2026-11-01",
+  "ai": { "binding": "AI", "remote": true },
+  "triggers": { "crons": ["* * * * *"] },
+  // Nothing can call it from outside.
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "vars": {
+    // The channel memos are moved to once transcribed: the user's private "memo archive".
+    "ARCHIVE": "6082343",
+    // Recordings made before this are left alone.
+    "SINCE": "2026-12-01T15:58:19Z",
+    // Names Whisper should know how to spell, comma separated. Keep it short.
+    "WORDS": ""
+  }
+}

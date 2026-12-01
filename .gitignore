@@ -11,3 +11,9 @@ signing/
 # Build output
 build/
 dist/
+
+# Wrangler keeps its local state here.
+.wrangler/
+
+# The token for running the Worker on this PC.
+.dev.vars
