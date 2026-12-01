@@ -2,20 +2,10 @@
 
 Read with `PLAN.md` (design) and `device-notes.md` (measurements from the phone).
 
-## Transcription of voice memos
-Asked for by the user after M5. A Cloudflare Worker, `arena-transcribe`, in `worker/` (read its `README.md`). **Deployed and running since 2026-12-01** on the user's Cloudflare account; the app is unchanged. **The user reported on 2026-12-01 that it works**; merged into `master`.
-- What it does (the user's choice, so that the words show in the grid): a new voice memo gets a **text block** in the channels it is in, and a minute later the recording is moved to the private channel **`memo archive`** (id 6082343) and lives only there.
-- Tested: 20 tests against a made-up Are.na (`node --test worker/test/transcribe.test.mjs`). Whisper's text of two real memos of the user's was judged good. Deployed, with test memos in the test channel: both steps worked; a 19 s memo was finished 102 s after upload.
-- Processor time on the free plan (limit 10 ms a run): 6 to 7 ms for most runs, the 2 minute one included; one run of a short memo took 13 ms and was let through. A cut-off run is retried, 3 times at most.
-- It takes up recordings from 2026-12-01 15:58 UTC on (`SINCE`); older ones only if the user wants that. The user needs no list of names (`WORDS`): they check transcripts by hand.
-- Changes to the Worker go live with `npx wrangler deploy` from `worker/`, not by merging.
-- The test channel holds ten blocks "Transcription check..." (memos and their texts) that may be deleted. Two earlier recordings of the user's there have the text as their description, from the first version.
-- Its Are.na token is a second one, in `cloudflare-transcript-token.txt` on `RMT-01` (despite the name an Are.na token), stored at Cloudflare as the secret `ARENA_TOKEN`. Wrangler is logged in on that PC only.
-
 ## Next: M6
-M0 to M5 are done and in `master`, as app **0.8.0**: tested on the PC and in the emulator, and **the user reported on 2026-12-01 that it works on the phone**. No fix is waiting.
+M0 to M5 are done and in `master`, as app **0.8.0**: tested on the PC and in the emulator, and **the user reported on 2026-12-01 that it works on the phone**. The transcription Worker (next section) is also done, merged and in use. **Nothing is in progress and no fix is waiting.**
 
-M6, "hardening" in `PLAN.md`: memory and heap tuning, error and offline screens, battery (close sockets when idle), install docs. Start it on a new branch from `master`, and give the next phone build a higher version than 0.8.0. Also asked for by the user, not scheduled: a settings screen with a choice of start screen (photo size, voice quality, theme and cache limit are in the menu until then).
+M6, "hardening" in `PLAN.md`: memory and heap tuning, error and offline screens, battery (close sockets when idle), install docs. Not started. Start it on a new branch from `master`, and give the next phone build a higher version than 0.8.0. Also asked for by the user, not scheduled: a settings screen with a choice of start screen (photo size, voice quality, theme and cache limit are in the menu until then).
 
 The user flashed the phone on 2026-12-01 (debranding, done outside this project's work), which wiped it. 0.8.0 was copied back afterwards and works. Another flash would again need the root certificate (`signing\phone\arena-ca2.cer` with `default_upgrade.xml`, see `device-notes.md`), the app and the token file. The firmware at the top of `device-notes.md` is the one from before.
 
@@ -28,12 +18,22 @@ Not reported in detail from the phone (the user said only that 0.8.0 works); ask
 - GIF speed, cache without a connection, many connections at once.
 - From M4: a 2 minute recording (about 2 MB in 16 bit, kept in RMS), how long the gallery takes to list many pictures, pictures on the memory card. A memory card would give the cache more room; it only uses the phone's memory.
 
+## Transcription Worker (live)
+Asked for by the user after M5. A Cloudflare Worker, `arena-transcribe`, in `worker/` (**read its `README.md` before changing it**), runs every minute on the user's Cloudflare account. It is not part of the app. **The user reported on 2026-12-01 that it works.**
+- A new voice memo gets a **text block** in the channels it is in, and a minute later the recording moves to the private channel **`memo archive`** (id 6082343) and lives only there. The user chose this so that the words show in the grid.
+- Merging does not deploy it: `npx wrangler deploy` from `worker/`.
+- **It also takes up test uploads:** any WAV block with the app's `arena_j2me` mark, in any channel. The tone that `desktop\test.ps1 -Upload` sends should come out as "no speech" and stay where it is (the model gave no text for a tone). A test recording with speech would end up in the user's `memo archive`.
+- Processor time on the free plan (limit 10 ms a run): 6 to 7 ms for most runs, 13 ms once, which was let through. If memos start being left untranscribed, look here first (`npx wrangler tail`).
+- Not asked for: converting recordings from before 2026-12-01 15:58 UTC (`SINCE`); a list of names (`WORDS`), as the user checks transcripts by hand.
+- Left in the test channel: ten blocks "Transcription check..." that may be deleted, and two earlier recordings of the user's that have the text as their description, from the first version.
+
 ## Two computers
 The user works on this project from two PCs.
 - Pull at the start of a session. Before changing PCs, commit and push (when the user agrees).
 - Both PCs need the same `signing\` folder, or an update from one may not install over a build from the other. The current one has the keys of 2026-11-30 ("Arena J2ME Root 2"); the phone has that root and runs builds signed with it.
 - [ ] Copy it to the other PC, replacing the older `signing\` there. Until then, do not put a build from that PC on the phone.
 - Each PC has its own `arena-token.txt`.
+- The Worker: Wrangler is logged in on `RMT-01` only (`npx wrangler login` on another PC before deploying). Its Are.na token, a second one, is stored at Cloudflare as the secret `ARENA_TOKEN`; the local copy, `cloudflare-transcript-token.txt` on `RMT-01` (despite the name an Are.na token), is needed only to set the secret again or to run the Worker on the PC.
 
 ## Done
 - **M0:** `build.ps1`, probe MIDlet, PC test harness, image host TLS check. The AMR upload check was done with M4: refused.
@@ -106,6 +106,8 @@ The user works on this project from two PCs.
   - **Send order:** the latest queued first (`Item.queued`, outbox version 6); items queued together keep their order.
   - Tabs never cut a label short; About shows the free room.
 
+- **Transcription** (2026-12-01, outside the milestones): `worker/`. First it wrote the words into the memo's description; the user then chose text blocks and an archive channel.
+
 ## Things to know
 **Not built**
 - Playing recordings or other attachments found while browsing, and opening a link in the phone's browser.
@@ -138,7 +140,6 @@ The user works on this project from two PCs.
 - `POST /v3/connections` for a block already in the channel: 422, "... must be unique within the scope of a channel". `ArenaApi.connect` counts that as done.
 - `/v3/search`: results have `can.add_to` for channels.
 - Uploads: `audio/amr`, `audio/3gpp`, `video/3gpp`, `audio/aac` and `application/octet-stream` are refused at presign ("Unsupported content type"). `audio/wav`, `audio/mpeg`, `audio/mp4` and `video/mp4` are accepted. A WAV file, PCM or mu-law, becomes an `Attachment` block served as `audio/x-wav`. The user checked on 2026-11-30 that a test tone sent this way can be heard on are.na.
-- Voice memos are transcribed and filed by a Worker outside the app (above).
 - Test uploads go only to the private channel `are.na-j2me-test` (id 6075269). Write access is confirmed. It holds test blocks, among them test tones (`W910i-wav-check`, `W910i-mulaw-check`).
 
 **Performance**
@@ -155,6 +156,7 @@ The user works on this project from two PCs.
 - On the PC `RMT-01`, `build\deploy.ps1` (not in git) copies both apps to the phone, checks them and removes the drive.
 - Installing a root certificate needs flash mode (`device-notes.md`). On the second PC, A2Uploader is in `%USERPROFILE%\sync\temp\w910_dev\a2uploader`.
 - Trusted issuers: `sh tools/make-pins.sh`.
+- Worker tests, no network: `node --test worker/test/transcribe.test.mjs`.
 - New signing keys, only if every copy of `signing\` is lost: `.\tools\make-signing.ps1 -Name '<a name not yet on the phone>'`.
 - After installing the SE SDK, open a new terminal: the emulator needs `C:\Program Files (x86)\VoiceAge\Common`, which the installer adds to PATH. Without it the log says `Couldn't load zayitlib.dll library`. In an old terminal: `$env:PATH = "C:\Program Files (x86)\VoiceAge\Common;$env:PATH"`.
 
