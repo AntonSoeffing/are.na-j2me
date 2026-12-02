@@ -5,7 +5,10 @@
 #   .\build.ps1 -NoSign            build without signing
 param(
     [ValidateSet('app', 'probe', 'emutest', 'showcase')][string]$Target = 'app',
-    [switch]$NoSign
+    [switch]$NoSign,
+    # Keys to sign with, and where the result goes (see tools\make-release.ps1).
+    [string]$SigningDir = 'signing',
+    [string]$DistDir = 'dist'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -62,7 +65,7 @@ $targets.showcase = @{
 $t = $targets[$Target]
 
 $build = Join-Path $root "build\$Target"
-$dist  = Join-Path $root 'dist'
+$dist  = if ([IO.Path]::IsPathRooted($DistDir)) { $DistDir } else { Join-Path $root $DistDir }
 $jar   = Join-Path $dist "$($t.File).jar"
 $jad   = Join-Path $dist "$($t.File).jad"
 $boot  = ($t.Libraries | ForEach-Object { "$wtk\lib\$_.jar" }) -join ';'
@@ -112,8 +115,10 @@ $jadLines = $attributes + "MIDlet-Jar-URL: $($t.File).jar" + "MIDlet-Jar-Size: $
 [IO.File]::WriteAllText($jad, (($jadLines -join "`r`n") + "`r`n"))
 
 if (-not $NoSign) {
-    $store = Join-Path $root 'signing\arena.jks'
-    $pass  = (Get-Content -Raw (Join-Path $root 'signing\keystore.pass')).Trim()
+    $keys  = if ([IO.Path]::IsPathRooted($SigningDir)) { $SigningDir } else { Join-Path $root $SigningDir }
+    $store = Join-Path $keys 'arena.jks'
+    $pass  = (Get-Content -Raw (Join-Path $keys 'keystore.pass')).Trim()
+    if (-not (Test-Path $store)) { throw "No keys in $keys. Run tools\make-signing.ps1 first, or build with -NoSign." }
     $tool  = @('-jar', "$wtk\bin\JadTool.jar")
     Invoke-Tool "$jdk\java.exe" ($tool + @('-addcert', '-alias', 'arena-sign', '-keystore', $store,
         '-storepass', $pass, '-inputjad', $jad, '-outputjad', $jad))

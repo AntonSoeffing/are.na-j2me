@@ -37,6 +37,12 @@ Asked for by the user after M5. A Cloudflare Worker, `arena-transcribe`, in `wor
 - Not asked for: converting recordings from before 2026-12-01 15:58 UTC (`SINCE`); a list of names (`WORDS`), as the user checks transcripts by hand.
 - The trials left blocks in the test channel; it was empty later on 2026-12-01. Two earlier recordings of the user's have the text as their description, from the first version.
 
+## Public release
+The repository is public (2026-12-02). Releases are signed with **separate keys**, `signing-release\` ("Arena J2ME Release 1", not in git), never with `signing\`, because whoever puts the release root on a phone trusts everything signed with it. `.\tools\make-release.ps1` builds from a clean commit into `dist-release\` (jar, jad, root certificate and XML, `NOTICE.txt`, `SHA256SUMS.txt`, a zip).
+- [ ] Back up `signing-release\` outside the computer. If it is lost, no release can be signed again that phones with its root will accept.
+- A release build is not tried on the user's own phone until its root is flashed there too (a second certificate next to "Root 2").
+- 0.9.0 has not been on a phone yet (see top).
+
 ## Two computers
 The user works on this project from two PCs.
 - Pull at the start of a session. Before changing PCs, commit and push (when the user agrees).

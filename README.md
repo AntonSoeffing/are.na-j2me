@@ -44,7 +44,20 @@ More: [`docs/PLAN.md`](docs/PLAN.md) (design and decisions), [`docs/device-notes
 **An Are.na account**
 - A **personal access token with write access**: create one in your Are.na account settings (the API is described at [dev.are.na](https://dev.are.na)). Searching Are.na needs a Premium account.
 
-## Install
+## Quick path: the prebuilt release
+If you only want to use the app, take the files from the [latest release](https://github.com/AntonSoeffing/are.na-j2me/releases/latest) instead of building it. You then need **no JDK and no Sony Ericsson SDK**, but you still need the phone, the cable, the flash tools of step 4 (they run on Windows only; a Windows virtual machine or a borrowed PC will do) and an Are.na token.
+
+1. Download the release's zip (or the files in it) and check them against `SHA256SUMS.txt`: `Get-FileHash Arena.jar` in PowerShell, or `sha256sum -c SHA256SUMS.txt`.
+2. Do **step 4 below** with the release's `arena-ca2.cer` and `default_upgrade.xml`, which are the root certificate and its XML file. Both go to `/tpa/preset/default` on the phone.
+3. Do **step 6** (copy `Arena.jar` and `Arena.jad`, install, permissions) and **step 7** (token).
+
+> **What you are trusting.** The release is signed with a key that its maker, and only its maker, holds. Putting its root certificate on your phone means the phone will trust **any** Java app signed with that key as if it were a trusted one: it opens the network, files and camera without asking. The key is kept for this app only, but you have to take that on trust. If you would rather not, build the app yourself with your own key (the steps below); that costs more setup, and nobody else's key ends up on your phone.
+>
+> The certificate goes in for Java apps only (not for websites or system files), and an app still has to be installed by you. The XML marks it as removable, so it should be possible to delete it from the phone's certificate list, the one where step 4 checks its name; I have not tried that. A reflash removes it too.
+>
+> The release was built from the commit named in its `NOTICE.txt`, with `tools/make-release.ps1`.
+
+## Install, building it yourself
 The full version, with the troubleshooting table, is in [`docs/install.md`](docs/install.md). Read step 4 before you start: it writes to the phone's system files.
 
 **1. Get the code**
@@ -116,6 +129,7 @@ Everything runs from PowerShell in the project folder.
 | `.\desktop\test.ps1 -Account -Upload -Browse` | Also use your token on Are.na. `-Upload` creates four blocks in one private test channel of yours, `-Browse` reads it. **Set `$env:ARENA_TEST_CHANNEL` to the id of a private channel you made for this** |
 | `.\tools\emulator-test.ps1` | Drives the whole app in the SE emulator by key codes, against a made-up server (needs Node and ffmpeg). Pictures of the screens go to `build\emulator-run` |
 | `.\tools\showcase.ps1` | Makes the presentation screenshots (needs a token, only to fetch public pictures; see the head of the script) |
+| `.\tools\make-release.ps1` | For the maintainer: builds the files of a public release with the separate release keys in `signing-release\` (see the head of the script) |
 | `sh tools/make-pins.sh` | Rebuilds the list of trusted certificate issuers (`src/arena/tls/Pins.java`) |
 
 The emulator needs `C:\Program Files (x86)\VoiceAge\Common` on `PATH`, which the SDK installer adds. In a terminal opened before the installation, add it by hand (`$env:PATH = "C:\Program Files (x86)\VoiceAge\Common;$env:PATH"`); the sign is the log line `Couldn't load zayitlib.dll library`.

@@ -22,3 +22,7 @@ node_modules/
 
 # The token for running the Worker on this PC.
 .dev.vars
+
+# Keys and output of public releases (tools/make-release.ps1).
+signing-release/
+dist-release/

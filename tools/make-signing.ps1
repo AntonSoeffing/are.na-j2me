@@ -3,7 +3,9 @@
 # The phone must be given the new root before it accepts anything signed with this key:
 # copy both files in signing\phone to /tpa/preset/default and reboot (docs\device-notes.md).
 # Use a name that is not on the phone yet.
-param([Parameter(Mandatory)][string]$Name)
+#   -Dir signing-release   makes them in another folder (the keys for public releases are kept
+#                          apart from the ones that sign your own builds).
+param([Parameter(Mandatory)][string]$Name, [string]$Dir = 'signing')
 
 $ErrorActionPreference = 'Stop'
 $root    = Split-Path $PSScriptRoot -Parent
@@ -11,7 +13,7 @@ $root    = Split-Path $PSScriptRoot -Parent
 $jdkHome = if ($env:JAVA8_HOME) { $env:JAVA8_HOME } else { 'C:\Program Files (x86)\Eclipse Adoptium\jdk-8.0.462.8-hotspot' }
 $keytool = Join-Path $jdkHome 'bin\keytool.exe'
 if (-not (Test-Path $keytool)) { throw "No keytool at $keytool. Install a JDK 8, or set JAVA8_HOME to it." }
-$signing = Join-Path $root 'signing'
+$signing = if ([IO.Path]::IsPathRooted($Dir)) { $Dir } else { Join-Path $root $Dir }
 $phone   = Join-Path $signing 'phone'
 $store   = Join-Path $signing 'arena.jks'
 $pass    = Join-Path $signing 'keystore.pass'
@@ -68,5 +70,5 @@ $xml = @"
 [IO.File]::WriteAllText((Join-Path $phone 'default_upgrade.xml'), $xml)
 
 "Made $store"
-"Back up signing\ somewhere outside this computer."
+"Back up $signing somewhere outside this computer."
 Get-ChildItem $phone | Select-Object FullName, Length
