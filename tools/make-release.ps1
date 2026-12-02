@@ -40,12 +40,20 @@ $notice = @(
 
 # Checksums, so a download can be checked against the release page.
 $files = 'Arena.jar', 'Arena.jad', 'arena-ca2.cer', 'default_upgrade.xml', 'NOTICE.txt'
+$sha = [Security.Cryptography.SHA256]::Create()
 $sums = $files | ForEach-Object {
-    "$((Get-FileHash (Join-Path $out $_) -Algorithm SHA256).Hash.ToLower())  $_"
+    $hash = $sha.ComputeHash([IO.File]::ReadAllBytes((Join-Path $out $_))) | ForEach-Object { $_.ToString('x2') }
+    "$($hash -join '')  $_"
 }
 [IO.File]::WriteAllText((Join-Path $out 'SHA256SUMS.txt'), (($sums -join "`n") + "`n"))
 
 $zip = Join-Path $out "arena-j2me-$version.zip"
-Compress-Archive -Path ($files + 'SHA256SUMS.txt' | ForEach-Object { Join-Path $out $_ }) -DestinationPath $zip
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$archive = [IO.Compression.ZipFile]::Open($zip, 'Create')
+try {
+    foreach ($name in $files + 'SHA256SUMS.txt') {
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, (Join-Path $out $name), $name)
+    }
+} finally { $archive.Dispose() }
 "Release $version ($commit) is in $out"
 Get-ChildItem $out | Select-Object Name, Length
