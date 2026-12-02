@@ -1,19 +1,15 @@
-# Status and handoff (2026-12-01)
+# Status and handoff (2026-12-02)
 
 Read with `PLAN.md` (design), `device-notes.md` (measurements from the phone) and `install.md` (setting up a phone and a PC).
 
-## Next: M6 on the phone
-M0 to M5 are done and in `master`, as app **0.8.0**: tested on the PC and in the emulator, and **the user reported on 2026-12-01 that it works on the phone**. The transcription Worker (further down) is also done, merged and in use.
+## Where things stand
+M0 to M6 are done and in `master`, as app **0.9.0**: tested on the PC and in the emulator, and **the user reported on 2026-12-02 that 0.9.0 works on the phone** (built with the developer keys in `signing\`). The transcription Worker (further down) is also done, merged and in use. The repository is public; see "Public release".
 
-**M6, app 0.9.0, is on the branch `m6-hardening`:** tested on the PC and in the emulator, **not yet on the phone**, not merged. What it does is under "M6" below.
-
-To try on the phone:
-- The camera left alone for two minutes switches off; the centre key starts it. Does it start again as quickly as before?
-- A GIF stops after two minutes without a key, moves again at one, and stands still during a call or question.
-- Offline (no signal): browsing says "No connection". A queued capture is sent soon after browsing works again.
-- A 2 minute recording after much browsing. A photo at 1600x1200 likewise.
-- Going deep (channel, block, one of its channels, and so on) and back: pictures come back.
-- About, "Memory" after a long session (record it in `device-notes.md`).
+What M6 does is under "M6" below. The user did not report details of the 0.9.0 trial; ask when convenient and record in `device-notes.md`:
+- Does the camera start as quickly as before after switching itself off (two minutes idle)? Do GIFs stop after two minutes without a key and stand still during a call?
+- Offline: "No connection" while browsing; a queued capture goes out soon after the signal is back.
+- A 2 minute recording after much browsing; a photo at 1600x1200 likewise; going deep (channel, block, one of its channels, and so on) and back.
+- About, "Memory" after a long session.
 
 Not done: heap use has not been measured on the phone, so no limit was changed (memory cache 2 MB, GIF frames 2 MB, GIF file 1.5 MB). Also asked for by the user, not scheduled: a settings screen with a choice of start screen (photo size, voice quality, theme and cache limit are in the menu until then).
 
@@ -40,8 +36,7 @@ Asked for by the user after M5. A Cloudflare Worker, `arena-transcribe`, in `wor
 ## Public release
 The repository is public (2026-12-02). Releases are signed with **separate keys**, `signing-release\` ("Arena J2ME Release 1", not in git), never with `signing\`, because whoever puts the release root on a phone trusts everything signed with it. `.\tools\make-release.ps1` builds from a clean commit into `dist-release\` (jar, jad, root certificate and XML, `NOTICE.txt`, `SHA256SUMS.txt`, a zip).
 - [ ] Back up `signing-release\` outside the computer. If it is lost, no release can be signed again that phones with its root will accept.
-- A release build is not tried on the user's own phone until its root is flashed there too (a second certificate next to "Root 2").
-- 0.9.0 has not been on a phone yet (see top).
+- The code of 0.9.0 works on the user's phone, but the release build itself, signed with the release key, has not been installed there: that needs its root flashed too (a second certificate next to "Root 2"). Only the signature differs from the tested build.
 
 ## Two computers
 The user works on this project from two PCs.
@@ -122,7 +117,7 @@ The user works on this project from two PCs.
   - **Send order:** the latest queued first (`Item.queued`, outbox version 6); items queued together keep their order.
   - Tabs never cut a label short; About shows the free room.
 
-- **M6 (hardening), app 0.9.0** (branch `m6-hardening`):
+- **M6 (hardening), app 0.9.0** (merged; works on the phone):
   - **Memory:** `Flow.makeRoom()` drops the pictures held in memory and those of the screens under the top one (`Screen.shed()`). It runs when the camera starts, before a recording, and when `OutOfMemoryError` stops a fetch, a decode or a send, which are then tried again. Screens three or more down give up their pictures in any case. The outbox gives an item up only after running out of memory three times.
   - **Offline:** a connection that cannot be made reads "No connection" (`net/NoConnectionException`); the phone's own words are in About. A pause for network trouble ends early when browsing gets a reply, at the soonest 5 s after the failure (planned from the start, missing until now).
   - **Threads:** a loader or uploader thread ended by something unforeseen is replaced at the next call; before, browsing or sending stayed dead until a restart.
