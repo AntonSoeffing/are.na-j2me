@@ -9,6 +9,9 @@ import javax.microedition.lcdui.Graphics;
  * title bar and the soft key labels. Screens may be changed from any thread.
  */
 public final class Ui extends Canvas {
+    /* The screen on top and so many under it keep their pictures. */
+    private static final int KEEPING = 3;
+
     public interface KeyListener {
         /** Sees every key press, with the phone's own key code. */
         void rawKey(int code);
@@ -106,6 +109,24 @@ public final class Ui extends Canvas {
     public Screen top() {
         synchronized (screens) {
             return screens.isEmpty() ? null : (Screen) screens.lastElement();
+        }
+    }
+
+    /** Has every screen but the one on top give up what it can, for want of memory. */
+    public void shed() {
+        shed(1);
+    }
+
+    private void shed(int keeping) {
+        Screen[] under;
+        synchronized (screens) {
+            under = new Screen[Math.max(screens.size() - keeping, 0)];
+            for (int i = 0; i < under.length; i++) {
+                under[i] = (Screen) screens.elementAt(i);
+            }
+        }
+        for (int i = 0; i < under.length; i++) {
+            under[i].shed();
         }
     }
 
@@ -300,6 +321,8 @@ public final class Ui extends Canvas {
                 now.shown();
             }
         }
+        // Browsing can go deep, and each screen's pictures take memory.
+        shed(KEEPING);
         repaint();
     }
 }

@@ -9,6 +9,7 @@ import arena.media.Wav;
 import arena.net.Dialer;
 import arena.net.HttpClient;
 import arena.net.HttpStatusException;
+import arena.net.NoConnectionException;
 import arena.store.Account;
 import arena.store.ChannelList;
 import arena.store.DiskCache;
@@ -146,6 +147,14 @@ public final class App implements Ui.KeyListener {
         };
         pages.setListener(fetched);
         pictures.setListener(fetched);
+        Runnable heard = new Runnable() {
+            public void run() {
+                // The network works, so this is a good time to send.
+                uploader.networkWorks(System.currentTimeMillis());
+            }
+        };
+        pages.setReached(heard);
+        pictures.setReached(heard);
     }
 
     /** The token, whenever one may be sent. */
@@ -850,6 +859,9 @@ public final class App implements Ui.KeyListener {
                         : "Too many requests. Try later.";
             }
             return "Are.na replied with error " + status.status;
+        }
+        if (e instanceof NoConnectionException) {
+            return e.getMessage();
         }
         if (e instanceof IOException) {
             return "Network: " + (e.getMessage() == null ? e.toString() : e.getMessage());

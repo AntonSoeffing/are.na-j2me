@@ -15,6 +15,8 @@ final class FakeAreNa implements Dialer {
     /* Never answers, until the connection is closed. */
     static final int SILENT = 1;
     static final int REJECTING = 2;
+    /* No connection can be made. */
+    static final int OFFLINE = 3;
 
     private static final String UPLOAD = "/arena_images-temp/uploads/u/p.jpg?signature=1";
 
@@ -41,7 +43,10 @@ final class FakeAreNa implements Dialer {
     volatile int uploaded = -1;
     volatile String lastPut = "";
 
-    public synchronized Link dial(String host, int port) {
+    public synchronized Link dial(String host, int port) throws IOException {
+        if (mode == OFFLINE) {
+            throw new IOException("no network here");
+        }
         dials++;
         return new Connection(host);
     }

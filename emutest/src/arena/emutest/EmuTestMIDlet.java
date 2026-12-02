@@ -109,6 +109,7 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
             orientations();
             gallery();
             browsing();
+            hardening();
             fullStorage();
         } catch (Throwable e) {
             check(false, "stopped: " + e);
@@ -1455,6 +1456,149 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
         check(!Theme.isDark(), "light again");
         ui.popToRoot();
         app.shutdown();
+    }
+
+    /* No network, little memory, and what would drain the battery. */
+    private void hardening() throws Exception {
+        Records.delete(App.OUTBOX_STORE);
+        Records.delete(App.PHOTO_STORE);
+        final String tokenUrl = writeTokenFile(TOKEN);
+        FakeAreNa server = new FakeAreNa();
+        start(server);
+        app.importToken();
+        app.refresh();
+        waitForRefresh();
+        TokenFile.delete(tokenUrl);
+        ui.popToRoot();
+        app.setGridColumns(3);
+
+        // Offline, a channel not seen before says so, and so does the outbox.
+        app.cache.clear();
+        server.mode = FakeAreNa.OFFLINE;
+        press(DOWN);
+        press(FIRE);
+        for (int i = 0; i < 15; i++) {
+            settle();
+        }
+        shot("h0-offline-channel");
+        ui.popToRoot();
+        press(UP);
+        editor.type("Written offline");
+        editor.done();
+        press(CLEAR);
+        press(FIRE);
+        press(SOFT_LEFT);
+        for (int i = 0; i < 100 && app.uploader.retryIn() == 0; i++) {
+            Thread.sleep(100);
+        }
+        check("No connection".equals(app.uploader.problem()),
+                "waiting: " + app.sendStatus());
+        shot("h1-offline-home");
+        press(SOFT_LEFT);
+        press(UP);
+        press(FIRE);
+        shot("h2-offline-about");
+        ui.popToRoot();
+
+        // Back on the network, the first reply sends what waits, before its time.
+        server.mode = FakeAreNa.NORMAL;
+        Thread.sleep(5500);
+        int left = app.uploader.retryIn();
+        check(left > 2 && app.uploader.sentCount() == 0, "still pausing: " + left);
+        press(DOWN);
+        press(FIRE);
+        for (int i = 0; i < 20 && app.uploader.sentCount() == 0; i++) {
+            shotless();
+            Thread.sleep(100);
+        }
+        check(app.uploader.sentCount() == 1, "sent when the network answered");
+
+        // Screens give up their pictures for memory, and get them back.
+        settle();
+        int before = pixel(40, 90);
+        press(FIRE);
+        settle();
+        press(SOFT_LEFT);
+        settle();
+        flow.makeRoom();
+        press(SOFT_RIGHT);
+        settle();
+        press(SOFT_RIGHT);
+        settle();
+        check(pixel(40, 90) == before && ui.failure() == null, "pictures back after making room");
+        shot("h3-after-making-room");
+        ui.popToRoot();
+
+        // A camera left alone is switched off.
+        flow.setIdleLimit(1500);
+        press(FIRE);
+        waitFor(camera, 1, 0);
+        Thread.sleep(500);
+        check(camera.closed == 0, "on for a while");
+        waitFor(camera, 1, 1);
+        check("Camera".equals(ui.top().title()), "the screen stays");
+        shot("h4-camera-paused");
+        press(FIRE);
+        waitFor(camera, 2, 1);
+        press(CAMERA);
+        waitForTitle("Photo");
+        waitFor(camera, 2, 2);
+        // "Retake" starts a camera that is on, with its own time to run.
+        press(SOFT_RIGHT);
+        waitFor(camera, 3, 2);
+        ui.popToRoot();
+        waitFor(camera, 3, 3);
+        check(app.outbox.all().length == 0, "nothing kept");
+
+        // An animation stands still when left alone, and moves again at a key.
+        openAnimation();
+        check(movement(1000) > 1, "moving");
+        Thread.sleep(1500);
+        check(movement(800) == 1, "still when left alone");
+        press(UP);
+        check(movement(1000) > 1, "moving again after a key");
+        ui.popToRoot();
+
+        // Nor does it move under something else.
+        flow.setIdleLimit(60000);
+        openAnimation();
+        check(movement(1000) > 1, "moving");
+        Display.getDisplay(this).setCurrent(new Form("A question"));
+        Thread.sleep(700);
+        check(movement(800) == 1, "still while covered");
+        Display.getDisplay(this).setCurrent(ui);
+        Thread.sleep(300);
+        check(movement(1000) > 1, "moving once uncovered");
+        ui.popToRoot();
+        app.shutdown();
+        ui.close();
+    }
+
+    /* From home to the block that moves, the eighth of the first channel. */
+    private void openAnimation() throws InterruptedException {
+        press(DOWN);
+        press(FIRE);
+        settle();
+        press(DOWN);
+        press(DOWN);
+        press(RIGHT);
+        press(FIRE);
+        settle();
+        check("Image".equals(ui.top().title()), "the animation: " + ui.top().title());
+    }
+
+    /* How many of the animation's three colours are seen in this time. */
+    private int movement(int milliseconds) throws InterruptedException {
+        boolean[] seen = new boolean[3];
+        long until = System.currentTimeMillis() + milliseconds;
+        while (System.currentTimeMillis() < until) {
+            int color = pixel(119, 145);
+            seen[0] |= color == 0xff0000;
+            seen[1] |= color == 0x00ff00;
+            seen[2] |= color == 0x0000ff;
+            Thread.sleep(40);
+        }
+        return (seen[0] ? 1 : 0) + (seen[1] ? 1 : 0) + (seen[2] ? 1 : 0);
     }
 
     /* Takes up all the room there is for record stores, to the last few bytes. */

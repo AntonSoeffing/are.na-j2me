@@ -25,6 +25,13 @@ public abstract class Screen {
     protected void left() {
     }
 
+    /**
+     * Gives up what can be made again, such as decoded pictures. Called on
+     * screens far enough under the one on top, and on any thread.
+     */
+    protected void shed() {
+    }
+
     /** Short text at the right of the title bar, or null. */
     protected String badge() {
         return null;

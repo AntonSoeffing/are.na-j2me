@@ -15,11 +15,14 @@ import arena.ui.Ui;
 import java.io.IOException;
 import java.util.Timer;
 import java.util.TimerTask;
+import javax.microedition.lcdui.Image;
 
 /** The way from a capture to the outbox: which screen or editor comes next. */
 public final class Flow {
     /* How often a note being typed is saved. */
     private static final long AUTOSAVE = 3000;
+    /* The camera and animations stop after this long without a key. */
+    private static final int IDLE_LIMIT = 2 * 60 * 1000;
 
     public final App app;
     public final Ui ui;
@@ -30,6 +33,7 @@ public final class Flow {
 
     /* Set while a new note is being typed. */
     private Timer autosave;
+    private int idleLimit = IDLE_LIMIT;
 
     public Flow(App app, Ui ui, Editor editor, CameraFactory cameras, Sound sound,
             Gallery gallery) {
@@ -44,6 +48,44 @@ public final class Flow {
                 camera();
             }
         });
+        Runnable room = new Runnable() {
+            public void run() {
+                makeRoom();
+            }
+        };
+        app.pages.setLowMemory(room);
+        app.pictures.setLowMemory(room);
+        app.uploader.setLowMemory(room);
+    }
+
+    /**
+     * Frees the memory held by what can be had again: pictures fetched lately
+     * and those of the screens under the one on top.
+     */
+    public void makeRoom() {
+        app.cache.releaseMemory();
+        ui.shed();
+        System.gc();
+    }
+
+    /** Previews.decode(), tried once more with room made if memory runs out. */
+    Image decode(byte[] file, int width, int height) throws IOException {
+        try {
+            return Previews.decode(file, width, height, 0);
+        } catch (OutOfMemoryError e) {
+            makeRoom();
+            return Previews.decode(file, width, height, 0);
+        }
+    }
+
+    /** Milliseconds without a key after which what drains the battery stops. */
+    int idleLimit() {
+        return idleLimit;
+    }
+
+    /** Another limit than the usual two minutes, for tests. */
+    public void setIdleLimit(int milliseconds) {
+        idleLimit = milliseconds;
     }
 
     /** Opens the viewfinder. */

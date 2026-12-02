@@ -96,7 +96,7 @@ final class EntryScreen extends Screen
             public void run() {
                 redrawSquare();
             }
-        });
+        }, flow.idleLimit());
     }
 
     public String title() {
@@ -331,6 +331,7 @@ final class EntryScreen extends Screen
 
     protected boolean key(int key) {
         notice = null;
+        animator.touch();
         int step = 2 * Theme.MEDIUM.getHeight();
         int page = Math.max(height - step, step);
         if (key == Keys.SOFT_RIGHT) {
@@ -482,9 +483,23 @@ final class EntryScreen extends Screen
         synchronized (this) {
             covered = false;
         }
+        animator.touch();
         feed.reached(index);
         app.pages.want(pages);
         app.pictures.want(this);
+    }
+
+    protected void covered() {
+        // Nobody sees it move.
+        animator.rest();
+    }
+
+    protected synchronized void shed() {
+        picture = null;
+        missed = false;
+        animated = false;
+        inside = null;
+        about = null;
     }
 
     protected void left() {
@@ -537,7 +552,7 @@ final class EntryScreen extends Screen
         }
         Image decoded = null;
         try {
-            decoded = Previews.decode(file, room, room, 0);
+            decoded = flow.decode(file, room, room);
         } catch (Throwable e) {
             // Not a picture the phone can show.
         }

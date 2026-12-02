@@ -21,7 +21,7 @@ $record = 'javax.microedition.media.control.RecordControl'
 # One MIDlet per suite: with more, the phone asks which to start every time.
 $targets = @{
     app = @{
-        File = 'Arena'; Name = 'Are.na'; Version = '0.8.0'
+        File = 'Arena'; Name = 'Are.na'; Version = '0.9.0'
         Class = 'arena.midlet.ArenaMidlet'
         Sources = @('src')
         Resources = 'res'

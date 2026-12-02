@@ -38,6 +38,11 @@ final class PhotoReviewScreen extends ReviewScreen {
         }
     }
 
+    protected synchronized void shed() {
+        preview = null;
+        loading = false;
+    }
+
     protected void shown() {
         synchronized (this) {
             if (loading) {
@@ -55,7 +60,7 @@ final class PhotoReviewScreen extends ReviewScreen {
                         preview = Previews.large(item.file, item.size, Math.min(width, height))
                                 .turned(item.turn);
                     } else {
-                        preview = Previews.decode(flow.app.outbox.media(item), width, height, 0);
+                        preview = flow.decode(flow.app.outbox.media(item), width, height);
                     }
                 } catch (Throwable e) {
                     // The picture may be too large to decode; it can still be sent.

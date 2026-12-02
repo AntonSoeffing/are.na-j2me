@@ -28,6 +28,8 @@ final class ScriptedServer implements Dialer {
     /* The host of each connection. */
     final List<String> hosts = new ArrayList<String>();
     IOException refusal;
+    /* So many connections more run out of memory. */
+    int shortages;
 
     /** The next connection answers with these, in order. */
     ScriptedServer connection(byte[]... replies) {
@@ -38,6 +40,10 @@ final class ScriptedServer implements Dialer {
     public Link dial(String host, int port) throws IOException {
         dials++;
         hosts.add(host);
+        if (shortages > 0) {
+            shortages--;
+            throw new OutOfMemoryError("scripted");
+        }
         if (refusal != null) {
             throw refusal;
         }

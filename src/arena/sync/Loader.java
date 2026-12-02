@@ -34,6 +34,8 @@ public final class Loader {
     private final int linger;
 
     private Runnable listener;
+    private Runnable lowMemory;
+    private Runnable reached;
     private Source source;
     private Worker worker;
     /* Counts calls that give the thread reason to look again. */
@@ -52,6 +54,19 @@ public final class Loader {
     /** Whom to tell when a task has finished, well or not. */
     public void setListener(Runnable listener) {
         this.listener = listener;
+    }
+
+    /**
+     * What frees memory. A task that runs out of it is tried once more after
+     * this, so a task must be able to run twice.
+     */
+    public void setLowMemory(Runnable lowMemory) {
+        this.lowMemory = lowMemory;
+    }
+
+    /** Whom to tell when a server has answered. */
+    public void setReached(Runnable reached) {
+        this.reached = reached;
     }
 
     /** Fetches for this source from now on, and for no other. */
@@ -128,6 +143,20 @@ public final class Loader {
         private boolean stopped;
 
         public void run() {
+            try {
+                serve();
+            } finally {
+                // Also after something unforeseen: the next call starts afresh.
+                synchronized (Loader.this) {
+                    if (worker == this) {
+                        worker = null;
+                    }
+                }
+                close();
+            }
+        }
+
+        private void serve() {
             while (true) {
                 int seen;
                 Source from;
@@ -161,12 +190,20 @@ public final class Loader {
                     r.run();
                 }
             }
-            close();
         }
 
         private void perform(Task task) {
             try {
-                task.run(client(task.host()));
+                try {
+                    attempt(task);
+                } catch (OutOfMemoryError e) {
+                    Runnable free = lowMemory;
+                    if (free == null) {
+                        throw e;
+                    }
+                    free.run();
+                    attempt(task);
+                }
             } catch (Throwable e) {
                 boolean current;
                 synchronized (Loader.this) {
@@ -175,6 +212,19 @@ public final class Loader {
                 // What was broken off on purpose has not failed.
                 if (current) {
                     task.failed(e);
+                }
+            }
+        }
+
+        private void attempt(Task task) throws Exception {
+            HttpClient http = client(task.host());
+            int before = http.replies();
+            try {
+                task.run(http);
+            } finally {
+                Runnable r = reached;
+                if (r != null && http.replies() != before) {
+                    r.run();
                 }
             }
         }
