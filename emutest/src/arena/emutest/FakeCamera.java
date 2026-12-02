@@ -10,6 +10,8 @@ final class FakeCamera implements CameraFactory {
     volatile int closed;
     volatile int width;
     volatile boolean refuse;
+    /* What the camera sees, if not the test picture. */
+    volatile byte[] photo;
 
     public Camera newCamera() {
         return new Camera() {
@@ -25,7 +27,7 @@ final class FakeCamera implements CameraFactory {
 
             public byte[] snapshot(int w, int h) {
                 width = w;
-                return FakeAreNa.unhex(Fixtures.PHOTO_JPEG_HEX);
+                return photo != null ? photo : FakeAreNa.unhex(Fixtures.PHOTO_JPEG_HEX);
             }
 
             public void close() {
