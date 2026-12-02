@@ -1,6 +1,6 @@
 # Installing Are.na on the W910i
 
-From a fresh checkout to a running app. Measurements and the history of what was tried on the phone are in `device-notes.md`.
+From a fresh checkout to a running app. The short version is in the `README.md`; this is the detailed one, with what to do when something fails. Measurements and the history of what was tried on the phone are in `device-notes.md`.
 
 Steps 1 and 3 are needed once. After a phone flash, do 3 to 6 again: flashing wipes the certificate, the app and its data.
 
@@ -12,11 +12,16 @@ Steps 1 and 3 are needed once. After a phone flash, do 3 to 6 again: flashing wi
 - This was done on a CID 52, RED certificate phone. Other CIDs or certificate colours were not tried.
 
 **PC (Windows)**
-- JDK 8 (Temurin) at `C:\Program Files (x86)\Eclipse Adoptium\jdk-8.0.462.8-hotspot`.
-- The Sony Ericsson Java ME SDK 2.5.0.6 at `C:\SonyEricsson\JavaME_SDK_CLDC`.
-- Both paths are at the top of `build.ps1`; change them there if yours differ.
-- For step 3: the Gordon's Gate flash driver and A2Uploader.
-- Only for the emulator tests: Node and ffmpeg.
+- JDK 8 (Temurin 8 works; newer JDKs cannot compile for the old class format). The scripts look for it at `C:\Program Files (x86)\Eclipse Adoptium\jdk-8.0.462.8-hotspot`.
+- The Sony Ericsson Java ME SDK for CLDC 2.5.0.x (tested with 2.5.0.6), looked for at `C:\SonyEricsson\JavaME_SDK_CLDC`. Sony does not seem to offer it any more; the installer is a file called `semc_java_me_cldc_sdk_*`.
+- If yours are elsewhere, set `JAVA8_HOME` (the JDK folder) and `WTK2_HOME` (the `WTK2` folder inside the SDK) in the PowerShell window before running any script:
+
+      $env:JAVA8_HOME = 'C:\path\to\jdk8'
+      $env:WTK2_HOME  = 'C:\path\to\JavaME_SDK_CLDC\WTK2'
+
+- If PowerShell says "running scripts is disabled", allow them for that window only: `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`.
+- For step 3: the Gordon's Gate flash driver and A2Uploader, old Sony Ericsson community tools without an official home. Download them with care and scan them.
+- Only for the emulator tests: Node and ffmpeg. The emulator needs `C:\Program Files (x86)\VoiceAge\Common` on `PATH` (the SDK installer adds it; in a terminal opened earlier, add it by hand), or its log says `Couldn't load zayitlib.dll library`.
 
 **Are.na**
 - A personal access token with write access. Searching needs a Premium account.
@@ -27,7 +32,7 @@ The phone only lets a **signed** app open the connections it needs, and only tru
 - If you have a `signing\` folder (from another PC or a backup), copy it into the project. Every PC must have the same one.
 - Otherwise make new keys, with a name that is not on the phone yet:
 
-      .\tools\make-signing.ps1 -Name 'Arena J2ME Root 3'
+      .\tools\make-signing.ps1 -Name 'My Arena Root'
 
 Back `signing\` up outside the project. Whoever has it can sign apps that your phone will trust, so keep it private. If it is lost, make new keys and repeat step 3.
 
@@ -37,7 +42,7 @@ Back `signing\` up outside the project. Whoever has it can sign apps that your p
 This makes `dist\Arena.jar` and `dist\Arena.jad`, signed. Raise `Version` in `build.ps1` for every update that goes onto the phone.
 
 ## 3. Root certificate on the phone
-This writes to the phone's system files.
+This writes to the phone's system files. A wrong file in the wrong place can leave a phone that does not start; back up first, and do it only on a phone you can afford to reflash. The method is Discofi's (https://github.com/gtrxAC/Discofi); its install notes cover other models.
 
 1. Install the Gordon's Gate flash driver.
 2. Put the phone in flash mode: switch it off, hold **C**, plug in the cable.

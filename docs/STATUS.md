@@ -43,7 +43,7 @@ The user works on this project from two PCs.
 - Both PCs need the same `signing\` folder, or an update from one may not install over a build from the other. The current one has the keys of 2026-11-30 ("Arena J2ME Root 2"); the phone has that root and runs builds signed with it.
 - [ ] Copy it to the other PC, replacing the older `signing\` there. Until then, do not put a build from that PC on the phone.
 - Each PC has its own `arena-token.txt`.
-- The Worker: Wrangler is logged in on `RMT-01` only (`npx wrangler login` on another PC before deploying). Its Are.na token, a second one, is stored at Cloudflare as the secret `ARENA_TOKEN`; the local copy, `cloudflare-transcript-token.txt` on `RMT-01` (despite the name an Are.na token), is needed only to set the secret again or to run the Worker on the PC.
+- The Worker: Wrangler is logged in on one PC only (`npx wrangler login` on another before deploying). Its Are.na token, a second one, is stored at Cloudflare as the secret `ARENA_TOKEN`; the local copy, `cloudflare-transcript-token.txt` on that PC (despite the name an Are.na token), is needed only to set the secret again or to run the Worker on the PC.
 
 ## Done
 - **M0:** `build.ps1`, probe MIDlet, PC test harness, image host TLS check. The AMR upload check was done with M4: refused.
@@ -169,14 +169,12 @@ The user works on this project from two PCs.
 - Emulator tests: `.\tools\emulator-test.ps1`. Drives the app by key codes with real RMS and file access, a made-up server, editor, camera and microphone, then the emulator's camera and recorder and one real TLS connection with an invalid token. Screen pictures land in `build\emulator-run`. The user need not touch it.
 - By hand: `emulator.exe -Xdevice:SonyEricsson_JP8_240x320_Emu -Xdomain:maximum -classpath <full path>\dist\Arena.jar arena.midlet.ArenaMidlet` (in `C:\SonyEricsson\JavaME_SDK_CLDC\WTK2\bin`). Stop the `emulator` and `zayit` processes afterwards.
 - Deploy: USB mass storage, overwrite **both** `.jar` and `.jad` in `other` on the drive labelled `PHONE`, then eject it; the user opens the `.jad` on the phone. The Explorer "Eject" verb may leave it mounted, and so did `DeviceIoControl` with `IOCTL_STORAGE_EJECT_MEDIA` on one try. What worked then: `CM_Request_Device_Eject` (cfgmgr32) on the `USB\VID_0FCE...` mass storage device; check that the drive is no longer readable.
-- The user sends phone screen photos to a `dump` folder: `%USERPROFILE%\sync\temp\w910_dev\dump` last time, `Downloads\dump` before that.
-- On the PC `RMT-01`, `build\deploy.ps1` (not in git) copies both apps to the phone, checks them and removes the drive.
-- Installing a root certificate needs flash mode (`device-notes.md`). On the second PC, A2Uploader is in `%USERPROFILE%\sync\temp\w910_dev\a2uploader`.
-- Trusted issuers: `sh tools/make-pins.sh`.
+- On the user's main PC, `build\deploy.ps1` (not in git) copies both apps to the phone, checks them and removes the drive.
+- Installing a root certificate needs flash mode (`device-notes.md`).- Trusted issuers: `sh tools/make-pins.sh`.
 - Worker tests, no network: `node --test worker/test/transcribe.test.mjs`.
 - New signing keys, only if every copy of `signing\` is lost: `.\tools\make-signing.ps1 -Name '<a name not yet on the phone>'`.
 - After installing the SE SDK, open a new terminal: the emulator needs `C:\Program Files (x86)\VoiceAge\Common`, which the installer adds to PATH. Without it the log says `Couldn't load zayitlib.dll library`. In an old terminal: `$env:PATH = "C:\Program Files (x86)\VoiceAge\Common;$env:PATH"`.
 
 **Working agreements**
-- Commit, merge or push only when asked. Remote: private `AntonSoeffing/are.na-j2me`.
+- Commit, merge or push only when asked. Remote: `AntonSoeffing/are.na-j2me` on GitHub (public once published; see `README.md`). Nothing private goes into the repo: tokens, `signing\`, PC names, personal paths.
 - Back up `signing\` outside git (the keys of 2026-11-30: not yet confirmed done).

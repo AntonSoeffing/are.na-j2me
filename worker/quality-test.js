@@ -18,7 +18,8 @@
 const fs = require('fs');
 const path = require('path');
 
-const TEST_CHANNEL = 6075269;
+// Set ARENA_TEST_CHANNEL to the id of a private channel of yours.
+const TEST_CHANNEL = Number(process.env.ARENA_TEST_CHANNEL || 6075269);
 const LOCAL = 'http://127.0.0.1:8787/';
 // What desktop/UploadSmoke writes under its recordings of a tone.
 const SMOKE = 'Upload test from the J2ME code';

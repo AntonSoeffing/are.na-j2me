@@ -10,8 +10,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$jdk  = 'C:\Program Files (x86)\Eclipse Adoptium\jdk-8.0.462.8-hotspot\bin'
-$wtk  = 'C:\SonyEricsson\JavaME_SDK_CLDC\WTK2'
+# Where the tools are. Set JAVA8_HOME (a JDK 8) and WTK2_HOME (the WTK2 folder of the
+# Sony Ericsson SDK) if yours are elsewhere.
+$jdkHome = if ($env:JAVA8_HOME) { $env:JAVA8_HOME } else { 'C:\Program Files (x86)\Eclipse Adoptium\jdk-8.0.462.8-hotspot' }
+$jdk  = Join-Path $jdkHome 'bin'
+$wtk  = if ($env:WTK2_HOME) { $env:WTK2_HOME } else { 'C:\SonyEricsson\JavaME_SDK_CLDC\WTK2' }
+if (-not (Test-Path "$jdk\javac.exe")) { throw "No JDK 8 at $jdkHome. Install one, or set JAVA8_HOME to it." }
+if (-not (Test-Path "$wtk\bin\preverify.exe")) { throw "No Sony Ericsson SDK (WTK2) at $wtk. Install it, or set WTK2_HOME to its WTK2 folder." }
 
 $socket = 'javax.microedition.io.Connector.socket'
 $files  = 'javax.microedition.io.Connector.file.read, javax.microedition.io.Connector.file.write'

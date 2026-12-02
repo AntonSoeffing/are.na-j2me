@@ -3,7 +3,7 @@
 # Log and pictures go to build\emulator-run. Needs Node and ffmpeg.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$wtk  = 'C:\SonyEricsson\JavaME_SDK_CLDC\WTK2'
+$wtk  = if ($env:WTK2_HOME) { $env:WTK2_HOME } else { 'C:\SonyEricsson\JavaME_SDK_CLDC\WTK2' }
 $run  = Join-Path $root 'build\emulator-run'
 
 & (Join-Path $root 'build.ps1') -Target emutest -NoSign | Out-Null

@@ -40,7 +40,9 @@ import javax.sound.sampled.AudioSystem;
  * usage: UploadSmoke <token file>
  */
 public final class UploadSmoke {
-    private static final long TEST_CHANNEL = 6075269;
+    // Set ARENA_TEST_CHANNEL to the id of a private channel of yours.
+    private static final long TEST_CHANNEL = System.getenv("ARENA_TEST_CHANNEL") != null
+            ? Long.parseLong(System.getenv("ARENA_TEST_CHANNEL").trim()) : 6075269;
 
     private static int dials;
 

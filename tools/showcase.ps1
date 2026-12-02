@@ -4,7 +4,7 @@
 # and arena-token.txt (only to fetch the public pictures of the "my work" channels).
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$wtk  = 'C:\SonyEricsson\JavaME_SDK_CLDC\WTK2'
+$wtk  = if ($env:WTK2_HOME) { $env:WTK2_HOME } else { 'C:\SonyEricsson\JavaME_SDK_CLDC\WTK2' }
 $run  = Join-Path $root 'build\showcase-shots'
 $res  = Join-Path $root 'build\showcase-res'
 

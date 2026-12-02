@@ -10,7 +10,10 @@ param([switch]$Offline, [switch]$Account, [switch]$Upload, [switch]$Browse)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$jdk  = 'C:\Program Files (x86)\Eclipse Adoptium\jdk-8.0.462.8-hotspot\bin'
+# Set JAVA8_HOME if your JDK 8 is not here.
+$jdkHome = if ($env:JAVA8_HOME) { $env:JAVA8_HOME } else { 'C:\Program Files (x86)\Eclipse Adoptium\jdk-8.0.462.8-hotspot' }
+$jdk  = Join-Path $jdkHome 'bin'
+if (-not (Test-Path "$jdk\javac.exe")) { throw "No JDK at $jdkHome. Install one, or set JAVA8_HOME to it." }
 $out  = Join-Path $root 'build\desktop'
 
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }

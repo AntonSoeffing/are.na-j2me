@@ -7,7 +7,10 @@ param([Parameter(Mandatory)][string]$Name)
 
 $ErrorActionPreference = 'Stop'
 $root    = Split-Path $PSScriptRoot -Parent
-$keytool = 'C:\Program Files (x86)\Eclipse Adoptium\jdk-8.0.462.8-hotspot\bin\keytool.exe'
+# Set JAVA8_HOME if your JDK 8 is not here.
+$jdkHome = if ($env:JAVA8_HOME) { $env:JAVA8_HOME } else { 'C:\Program Files (x86)\Eclipse Adoptium\jdk-8.0.462.8-hotspot' }
+$keytool = Join-Path $jdkHome 'bin\keytool.exe'
+if (-not (Test-Path $keytool)) { throw "No keytool at $keytool. Install a JDK 8, or set JAVA8_HOME to it." }
 $signing = Join-Path $root 'signing'
 $phone   = Join-Path $signing 'phone'
 $store   = Join-Path $signing 'arena.jks'
