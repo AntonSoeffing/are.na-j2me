@@ -315,6 +315,11 @@ final class GalleryScreen extends Screen {
         gone = true;
     }
 
+    protected synchronized void shed() {
+        views.clear();
+        order.removeAllElements();
+    }
+
     /* Makes the views that are missing, on a thread that ends when none are. */
     private void load() {
         synchronized (this) {
@@ -344,7 +349,12 @@ final class GalleryScreen extends Screen {
                     }
                     Object view = NONE;
                     try {
-                        view = Previews.small(picture.url, picture.size, width, height, turn);
+                        try {
+                            view = Previews.small(picture.url, picture.size, width, height, turn);
+                        } catch (OutOfMemoryError e) {
+                            flow.makeRoom();
+                            view = Previews.small(picture.url, picture.size, width, height, turn);
+                        }
                     } catch (Throwable e) {
                         // Unreadable or too large; it can still be sent.
                     }

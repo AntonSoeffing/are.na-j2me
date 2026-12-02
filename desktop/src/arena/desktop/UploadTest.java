@@ -16,6 +16,7 @@ import arena.net.ByteBody;
 import arena.net.HttpClient;
 import arena.net.HttpResponse;
 import arena.net.HttpStatusException;
+import arena.net.NoConnectionException;
 import arena.net.RequestBody;
 import arena.net.ResponseHandler;
 import arena.net.SendProgress;
@@ -63,6 +64,9 @@ public final class UploadTest {
         interrupted();
         refusals();
         thread();
+        shortOfMemory();
+        networkBack();
+        survives();
         System.out.println("upload: " + Checks.count + " checks passed");
     }
 
@@ -171,7 +175,7 @@ public final class UploadTest {
 
         // While nothing has gone, trying again is safe.
         server = new ScriptedServer();
-        once(server, IOException.class);
+        once(server, NoConnectionException.class);
         check(server.dials == HttpClient.ATTEMPTS && server.requests.isEmpty(), "dials retried");
 
         // open() makes the connection the next request uses.
@@ -288,7 +292,7 @@ public final class UploadTest {
         // Refused, or never sent: nothing to look for.
         creation = new ChannelCreation("n", Channel.OPEN, "mk");
         fails(creation, new ScriptedServer().connection(error(422)), HttpStatusException.class);
-        fails(creation, new ScriptedServer(), IOException.class);
+        fails(creation, new ScriptedServer(), NoConnectionException.class);
         server = new ScriptedServer().connection(created(channel(4, "mk")));
         creation.run(new HttpClient(ArenaApi.HOST, server, 0), "tok", 42);
         check(server.requests.size() == 1, "asked at once");
@@ -1016,6 +1020,107 @@ public final class UploadTest {
         rig.uploader.kick();
         waitFor(rig, 1);
         rig.uploader.stop();
+    }
+
+    /* Running out of memory is not the item's fault the first times. */
+    private static void shortOfMemory() throws Exception {
+        Rig rig = new Rig();
+        final int[] freed = new int[1];
+        rig.uploader.setLowMemory(new Runnable() {
+            public void run() {
+                freed[0]++;
+            }
+        });
+        Item note = rig.note();
+        rig.server.shortages = 1;
+        rig.server.connection(ok(contents()), created("{}"));
+        rig.uploader.sendNext();
+        // It cannot be told how far the request got, so it is in doubt.
+        check(freed[0] == 1 && note.state == Item.QUEUED && note.maybeSent
+                && "Not enough memory".equals(note.problem) && rig.uploader.retryIn() > 0,
+                "waits for memory");
+        rig.uploader.sendNext();
+        check(rig.box.all().length == 0 && rig.uploader.sentCount() == 1
+                && rig.server.requests.size() == 2, "looked for, then sent");
+
+        rig = new Rig();
+        note = rig.note();
+        rig.server.shortages = 3;
+        for (int i = 0; i < 3; i++) {
+            check(note.state == Item.QUEUED, "try " + i);
+            rig.uploader.sendNext();
+        }
+        check(note.state == Item.FAILED && "Not enough memory".equals(note.problem), "given up");
+    }
+
+    /* A pause for want of a network ends when something else gets through. */
+    private static void networkBack() throws Exception {
+        Rig rig = new Rig();
+        rig.note();
+        rig.uploader.kick();
+        pause(rig);
+        equal("No connection", rig.uploader.problem(), "why");
+        rig.uploader.networkWorks(System.currentTimeMillis());
+        check(rig.uploader.retryIn() > 0, "not at once");
+        rig.server.connection(created("{}"));
+        rig.uploader.networkWorks(System.currentTimeMillis() + 6000);
+        waitFor(rig, 1);
+        // Nothing waits, so nothing happens.
+        rig.uploader.networkWorks(System.currentTimeMillis() + 12000);
+        rig.uploader.stop();
+
+        // A pause the server asked for is sat out.
+        rig = new Rig();
+        rig.server.connection(
+                reply("HTTP/1.1 429 Slow down\r\nRetry-After: 90\r\nContent-Length: 0\r\n\r\n"));
+        rig.note();
+        rig.uploader.kick();
+        pause(rig);
+        rig.uploader.networkWorks(System.currentTimeMillis() + 6000);
+        check(rig.uploader.retryIn() > 60, "still waiting");
+        rig.uploader.stop();
+    }
+
+    /* A thread ended by something unforeseen is replaced at the next call. */
+    private static void survives() throws Exception {
+        Rig rig = new Rig();
+        final int[] calls = new int[1];
+        rig.uploader.setListener(new Runnable() {
+            public void run() {
+                if (calls[0]++ == 0) {
+                    throw new IllegalStateException("unforeseen");
+                }
+            }
+        });
+        Thread.UncaughtExceptionHandler old = Thread.getDefaultUncaughtExceptionHandler();
+        final Throwable[] thrown = new Throwable[1];
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            public void uncaughtException(Thread thread, Throwable e) {
+                thrown[0] = e;
+            }
+        });
+        try {
+            rig.server.connection(created("{}"));
+            rig.note();
+            rig.uploader.kick();
+            for (int i = 0; i < 500 && thrown[0] == null; i++) {
+                Thread.sleep(10);
+            }
+            check(thrown[0] != null && rig.uploader.sending() == null, "the thread ended");
+            rig.uploader.kick();
+            waitFor(rig, 1);
+            rig.uploader.stop();
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(old);
+        }
+    }
+
+    private static void pause(Rig rig) throws InterruptedException {
+        for (int i = 0; i < 500 && (rig.uploader.retryIn() == 0
+                || rig.uploader.sending() != null); i++) {
+            Thread.sleep(10);
+        }
+        check(rig.uploader.retryIn() > 0, "paused");
     }
 
     private static void waitFor(Rig rig, int sent) throws InterruptedException {

@@ -15,10 +15,14 @@ final class FakeAreNa implements Dialer {
     /* Never answers, until the connection is closed. */
     static final int SILENT = 1;
     static final int REJECTING = 2;
+    /* No connection can be made. */
+    static final int OFFLINE = 3;
 
     private static final String UPLOAD = "/arena_images-temp/uploads/u/p.jpg?signature=1";
 
     volatile int mode = NORMAL;
+    /* If set, answers what it knows before the made-up data does. */
+    volatile Showcase showcase;
     /* The next block is created, but its reply is lost. */
     volatile boolean loseBlockReply;
     int dials;
@@ -41,7 +45,10 @@ final class FakeAreNa implements Dialer {
     volatile int uploaded = -1;
     volatile String lastPut = "";
 
-    public synchronized Link dial(String host, int port) {
+    public synchronized Link dial(String host, int port) throws IOException {
+        if (mode == OFFLINE) {
+            throw new IOException("no network here");
+        }
         dials++;
         return new Connection(host);
     }
@@ -136,6 +143,8 @@ final class FakeAreNa implements Dialer {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             if (mode == REJECTING) {
                 text(out, "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n");
+            } else if (showcase != null && showcase.answer(request, out)) {
+                // Answered with the showcase's own data.
             } else if (request.startsWith("GET /v3/me ")) {
                 body(out, "{\"id\":42,\"type\":\"User\",\"name\":\"Test Person\"}");
             } else if (request.startsWith("GET /v3/ping ")) {
@@ -313,7 +322,7 @@ final class FakeAreNa implements Dialer {
         return "{\"meta\":{\"total_count\":6,\"has_more_pages\":false},\"data\":[" + data + "]}";
     }
 
-    private static String unbase64(String s) {
+    static String unbase64(String s) {
         String digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         StringBuffer out = new StringBuffer();
         int bits = 0;

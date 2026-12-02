@@ -155,6 +155,8 @@ final class VoiceScreen extends Screen {
                 synchronized (HARDWARE) {
                     Recorder recorder = null;
                     try {
+                        // A long recording needs much memory.
+                        flow.makeRoom();
                         recorder = flow.sound.newRecorder();
                         item = record(recorder);
                     } catch (Refusal e) {

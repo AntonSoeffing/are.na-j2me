@@ -459,6 +459,10 @@ final class ContentsScreen extends Screen implements Loader.Source, PictureTask.
         forgetViews();
     }
 
+    protected void shed() {
+        forgetViews();
+    }
+
     /* Views are of one size, and have to be made again for another. */
     private synchronized void forgetViews() {
         views.clear();
@@ -544,7 +548,10 @@ final class ContentsScreen extends Screen implements Loader.Source, PictureTask.
         }
         Object view = NONE;
         try {
-            view = Previews.decode(file, room, room, 0);
+            view = flow.decode(file, room, room);
+        } catch (OutOfMemoryError e) {
+            // Not the picture's fault, so it can be tried again.
+            view = MISSED;
         } catch (Throwable e) {
             // Not a picture the phone can show; its name will do.
         }

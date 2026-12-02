@@ -7,11 +7,14 @@ import arena.ui.Keys;
 import arena.ui.Screen;
 import arena.ui.Text;
 import arena.ui.Theme;
+import java.util.Timer;
+import java.util.TimerTask;
 import javax.microedition.lcdui.Graphics;
 
 /**
- * The viewfinder. The camera runs only while this screen is on top. Everything
- * done with it happens on other threads, one at a time.
+ * The viewfinder. The camera runs only while this screen is on top, and stops
+ * once nothing has been done with it for a while, as it drains the battery.
+ * Everything done with it happens on other threads, one at a time.
  */
 final class CameraScreen extends Screen {
     private static final int CLOSED = 0;
@@ -19,6 +22,9 @@ final class CameraScreen extends Screen {
     private static final int READY = 2;
     private static final int TAKING = 3;
     private static final int FAILED = 4;
+
+    private static final String PAUSED =
+            "The camera is off to save the battery. Press the centre key to start it.";
 
     /* One thing at a time may use the camera, also across screens. */
     private static final Object HARDWARE = new Object();
@@ -31,6 +37,8 @@ final class CameraScreen extends Screen {
     /* The screen is on top, so the camera should run. */
     private boolean wanted;
     private String message;
+    /* Stops the camera when it has run unused for too long, or null. */
+    private Timer unused;
 
     CameraScreen(Flow flow, CameraFactory cameras) {
         this.flow = flow;
@@ -48,7 +56,7 @@ final class CameraScreen extends Screen {
     protected synchronized String leftLabel() {
         // The viewfinder covers the content, so what happens now is said down here.
         return state == READY ? "Shoot" : state == TAKING ? "Taking picture..."
-                : state == FAILED ? "Retry" : null;
+                : state == FAILED ? "Retry" : state == CLOSED && message == PAUSED ? "Start" : null;
     }
 
     protected synchronized void paint(Graphics g, int width, int height) {
@@ -132,6 +140,9 @@ final class CameraScreen extends Screen {
                     Camera fresh = null;
                     String failure = null;
                     try {
+                        // A large picture needs much memory for a moment. Freed
+                        // now, so that the shot itself is not held up.
+                        flow.makeRoom();
                         fresh = cameras.newCamera();
                         fresh.open(flow.ui, 0, flow.ui.contentTop(), flow.ui.getWidth(),
                                 flow.ui.contentHeight());
@@ -146,6 +157,9 @@ final class CameraScreen extends Screen {
                         state = failure != null ? FAILED : close ? CLOSED : READY;
                         camera = close ? null : fresh;
                         message = failure;
+                        if (!close) {
+                            watch();
+                        }
                     }
                     if (close && fresh != null) {
                         fresh.close();
@@ -195,6 +209,7 @@ final class CameraScreen extends Screen {
                     // Closed in the meantime if the screen was left.
                     if (state == TAKING) {
                         state = READY;
+                        watch();
                     }
                     message = failure;
                     stayed = wanted;
@@ -217,6 +232,7 @@ final class CameraScreen extends Screen {
             state = CLOSED;
             old = camera;
             camera = null;
+            unwatch();
         }
         if (old != null) {
             new Thread() {
@@ -227,5 +243,37 @@ final class CameraScreen extends Screen {
                 }
             }.start();
         }
+    }
+
+    /* Counts from now how long the camera is unused. Call while synchronized. */
+    private void watch() {
+        unwatch();
+        final Timer timer = new Timer();
+        unused = timer;
+        timer.schedule(new TimerTask() {
+            public void run() {
+                pause(timer);
+            }
+        }, flow.idleLimit());
+    }
+
+    /* Call while synchronized. */
+    private void unwatch() {
+        if (unused != null) {
+            unused.cancel();
+            unused = null;
+        }
+    }
+
+    private void pause(Timer timer) {
+        synchronized (this) {
+            // Not if a picture is being taken, or the count began again.
+            if (unused != timer || state != READY) {
+                return;
+            }
+            release();
+            message = PAUSED;
+        }
+        flow.ui.repaint();
     }
 }

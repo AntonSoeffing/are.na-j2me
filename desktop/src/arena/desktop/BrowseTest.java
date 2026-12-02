@@ -86,6 +86,8 @@ public final class BrowseTest {
         channelPages();
         loader();
         cancelling();
+        loaderShortOfMemory();
+        loaderSurvives();
         System.out.println("browse: " + Checks.count + " checks passed");
     }
 
@@ -1487,6 +1489,86 @@ public final class BrowseTest {
         Thread.sleep(100);
         check(source.got.size() + source.missed.size() == 7, "released");
         loader.stop();
+    }
+
+    /* A task that runs out of memory is tried again once some has been freed. */
+    private static void loaderShortOfMemory() throws Exception {
+        ScriptedServer server = new ScriptedServer()
+                .connection(ok("picture one"), ok("picture two"));
+        server.shortages = 1;
+        Loader loader = new Loader(server, 0, 5000);
+        final int[] counts = new int[2];
+        loader.setLowMemory(new Runnable() {
+            public void run() {
+                counts[0]++;
+            }
+        });
+        loader.setReached(new Runnable() {
+            public void run() {
+                counts[1]++;
+            }
+        });
+        Wanted source = new Wanted();
+        source.wanted.add("https://images.are.na/1");
+        loader.want(source);
+        source.await(1);
+        check(source.got.size() == 1 && counts[0] == 1, "tried again after freeing");
+        // The second picture is fetched; the first again is only in the cache.
+        synchronized (source) {
+            source.wanted.add("https://images.are.na/2");
+        }
+        loader.kick(source);
+        source.await(2);
+        synchronized (source) {
+            source.wanted.add("https://images.are.na/1");
+        }
+        loader.kick(source);
+        source.await(3);
+        Thread.sleep(50);
+        equal(2, counts[1], "told of each reply, not of what the cache gave");
+
+        // Twice in a row, and it counts as missed.
+        loader.stop();
+        server.shortages = 2;
+        synchronized (source) {
+            source.wanted.add("https://images.are.na/3");
+        }
+        loader.want(source);
+        source.await(4);
+        check(source.missed.size() == 1 && counts[0] == 2, "given up after one more try");
+        loader.stop();
+    }
+
+    /* A thread ended by something unforeseen is replaced at the next call. */
+    private static void loaderSurvives() throws Exception {
+        ScriptedServer server = new ScriptedServer().connection(ok("picture one"));
+        Loader loader = new Loader(server, 0, 5000);
+        Thread.UncaughtExceptionHandler old = Thread.getDefaultUncaughtExceptionHandler();
+        final Throwable[] thrown = new Throwable[1];
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            public void uncaughtException(Thread thread, Throwable e) {
+                thrown[0] = e;
+            }
+        });
+        try {
+            loader.want(new Loader.Source() {
+                public Loader.Task next() {
+                    throw new IllegalStateException("unforeseen");
+                }
+            });
+            for (int i = 0; i < 500 && thrown[0] == null; i++) {
+                Thread.sleep(10);
+            }
+            check(thrown[0] != null, "the thread ended");
+            Wanted source = new Wanted();
+            source.wanted.add("https://images.are.na/1");
+            loader.want(source);
+            source.await(1);
+            check(source.got.size() == 1, "served by a new one");
+            loader.stop();
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(old);
+        }
     }
 
     /* A server that never answers until its connection is closed. */

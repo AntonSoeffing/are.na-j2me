@@ -8,6 +8,9 @@ import javax.microedition.lcdui.Image;
  * Plays one animated picture on a thread of its own and has it drawn again. The
  * phone decodes slowly, so a large picture plays slower than it should rather
  * than skipping. A short one is decoded only once: its frames are kept.
+ *
+ * To spare the battery it stands still while it cannot be seen, and once nothing
+ * has been done for a while.
  */
 final class Animator {
     /* Time left to the rest of the app between two frames. */
@@ -19,9 +22,26 @@ final class Animator {
     /* The picture playing, or null, and the thread that plays it. */
     private Clip clip;
     private Thread thread;
+    /* How long it plays on without a touch(), and until when that is. */
+    private final int idle;
+    private long until;
+    private boolean hidden;
 
-    Animator(Runnable repaint) {
+    Animator(Runnable repaint, int idle) {
         this.repaint = repaint;
+        this.idle = idle;
+    }
+
+    /** It is being looked at: plays on for a while from now. */
+    synchronized void touch() {
+        hidden = false;
+        until = System.currentTimeMillis() + idle;
+        notifyAll();
+    }
+
+    /** It cannot be seen: stands still until touch(). */
+    synchronized void rest() {
+        hidden = true;
     }
 
     /**
@@ -33,6 +53,7 @@ final class Animator {
         if (clip == null || !clip.url.equals(url)) {
             clip = new Clip(url, new Gif(width, height));
             thread = null;
+            until = System.currentTimeMillis() + idle;
         }
         clip.file = file;
         clip.length = length;
@@ -79,8 +100,11 @@ final class Animator {
                     return;
                 }
                 current = clip;
-                long left = current.waiting ? 0 : current.due - System.currentTimeMillis();
-                if (current.waiting || left > 0) {
+                // With a first frame to show, it may stand still.
+                boolean still = current.waiting || (current.frame != null
+                        && (hidden || System.currentTimeMillis() >= until));
+                long left = still ? 0 : current.due - System.currentTimeMillis();
+                if (still || left > 0) {
                     try {
                         wait(left);
                     } catch (InterruptedException e) {

@@ -1,5 +1,6 @@
 package arena.app;
 
+import arena.net.NoConnectionException;
 import arena.store.Account;
 import arena.store.ChannelList;
 import arena.store.Entropy;
@@ -68,6 +69,7 @@ final class AboutScreen extends Screen {
         String who = account == null ? "not set up"
                 : account.userName.length() == 0 ? "not checked yet" : account.userName;
         long[] free = room;
+        String unreached = NoConnectionException.latest();
         return "Are.na for the W910i\n\nAccount: " + who
                 + "\nChannels stored: " + (channels == null ? 0 : channels.size())
                 + "\nIn the outbox: " + app.outbox.all().length
@@ -77,6 +79,7 @@ final class AboutScreen extends Screen {
                 + "\nCached: " + kilobytes(app.cache.stored())
                 + "\nMemory: " + runtime.freeMemory() / 1024 + " KB free of "
                 + runtime.totalMemory() / 1024 + " KB"
+                + (unreached == null ? "" : "\n\nLast failed connection: " + unreached)
                 + "\n\nEmoji: Twemoji, CC-BY 4.0";
     }
 

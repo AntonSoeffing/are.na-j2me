@@ -28,8 +28,9 @@ import java.util.Date;
  * looking whether it is already there. Connecting an existing block needs no
  * such care: Are.na refuses to connect it to a channel twice.
  *
- * Network trouble is waited out with growing pauses. A reply that refuses one
- * item marks it as failed; a refused token stops everything until kick().
+ * Network trouble is waited out with growing pauses, which end early if a
+ * server is heard from. A reply that refuses one item marks it as failed; a
+ * refused token stops everything until kick().
  */
 public final class Uploader {
     /** An upload address is not reused after this; it expires after an hour. */
@@ -43,6 +44,10 @@ public final class Uploader {
     /* A thread that has shown no sign of life for this long is given up on. */
     private static final long STUCK = 5 * 60 * 1000;
     private static final int UPLOAD_TRIES = 3;
+    /* A pause for network trouble is not cut short sooner than this. */
+    private static final long SETTLE = 5000;
+    /* An item is given up on after running out of memory this often. */
+    private static final int MEMORY_TRIES = 3;
     private static final ResponseHandler IGNORE = new ResponseHandler() {
         public void handle(HttpResponse response) {
         }
@@ -67,6 +72,7 @@ public final class Uploader {
     private Runnable listener;
     private Delivered delivered;
     private Runnable idleWork;
+    private Runnable lowMemory;
     private Files files;
 
     private Worker worker;
@@ -77,6 +83,10 @@ public final class Uploader {
     private String blocked;
     private long retryAt;
     private int failures;
+    /* When the network last failed, if the pause is for that; else 0. */
+    private long lostAt;
+    /* How often in a row there was not enough memory. */
+    private int shortages;
 
     private volatile Item sending;
     private volatile int percent;
@@ -106,6 +116,25 @@ public final class Uploader {
         this.idleWork = idleWork;
     }
 
+    /** What frees memory, for another try at an item that ran out of it. */
+    public void setLowMemory(Runnable lowMemory) {
+        this.lowMemory = lowMemory;
+    }
+
+    /**
+     * A server has just answered, so a pause made because the network failed
+     * need not be sat out.
+     *
+     * @param now the time, in System.currentTimeMillis() time
+     */
+    public synchronized void networkWorks(long now) {
+        if (lostAt != 0 && blocked == null && retryAt > now && now - lostAt >= SETTLE) {
+            lostAt = 0;
+            retryAt = 0;
+            wake();
+        }
+    }
+
     /** Where file items are read from. */
     public void setFiles(Files files) {
         this.files = files;
@@ -118,6 +147,8 @@ public final class Uploader {
             blocked = null;
             retryAt = 0;
             failures = 0;
+            lostAt = 0;
+            shortages = 0;
             if (worker != null && sending != null
                     && System.currentTimeMillis() - worker.alive > STUCK) {
                 stuck = worker;
@@ -145,6 +176,8 @@ public final class Uploader {
             worker = null;
             sending = null;
             warm = false;
+            // A late reply must not start it again.
+            lostAt = 0;
             signals++;
             notifyAll();
         }
@@ -245,6 +278,22 @@ public final class Uploader {
         private boolean stopped;
 
         public void run() {
+            try {
+                serve();
+            } finally {
+                // Also after something unforeseen: the next call starts afresh.
+                synchronized (Uploader.this) {
+                    if (worker == this) {
+                        worker = null;
+                        sending = null;
+                        percent = -1;
+                    }
+                }
+                closeConnections();
+            }
+        }
+
+        private void serve() {
             while (true) {
                 int seen;
                 synchronized (Uploader.this) {
@@ -276,12 +325,19 @@ public final class Uploader {
                     connect();
                 } else {
                     if (token != null && idleWork != null) {
-                        idleWork.run();
+                        prepare();
                     }
                     rest(seen);
                 }
             }
-            closeConnections();
+        }
+
+        private void prepare() {
+            try {
+                idleWork.run();
+            } catch (Throwable ignored) {
+                // Only saves time later.
+            }
         }
 
         /* Waits for the next try, a signal, or the time to hang up. */
@@ -340,22 +396,23 @@ public final class Uploader {
                 if (e.status == 401) {
                     block("Token not accepted. Import a new one.");
                 } else if (e.status == 429) {
-                    postpone(item, "Too many requests", e.retryAfter > 0 ? e.retryAfter : 60);
+                    postpone(item, "Too many requests", e.retryAfter > 0 ? e.retryAfter : 60,
+                            false);
                 } else if (e.status == 408 || e.status >= 500) {
-                    postpone(item, "Are.na replied with error " + e.status, 0);
+                    postpone(item, "Are.na replied with error " + e.status, 0, false);
                 } else {
                     fail(item, e.status == 403 ? "Not allowed in one of these channels"
                             : e.status == 404 ? "A channel no longer exists"
                             : "Are.na refused it (error " + e.status + ")");
                 }
             } catch (ServerCheckException e) {
-                postpone(item, e.getMessage(), 0);
+                postpone(item, e.getMessage(), 0, false);
             } catch (IOException e) {
-                postpone(item, e.getMessage() == null ? e.toString() : e.getMessage(), 0);
+                postpone(item, e.getMessage() == null ? e.toString() : e.getMessage(), 0, true);
             } catch (SecurityException e) {
                 block("Network access was not allowed");
             } catch (OutOfMemoryError e) {
-                fail(item, "Not enough memory");
+                shortOfMemory(item);
             } catch (Throwable e) {
                 fail(item, "Error: " + e);
             } finally {
@@ -575,14 +632,40 @@ public final class Uploader {
                 }
                 failures = 0;
                 retryAt = 0;
+                lostAt = 0;
+                shortages = 0;
                 sentAt = System.currentTimeMillis();
                 sent++;
             }
             outbox.remove(item);
         }
 
-        /* The item stays in line and everything waits a while. */
-        private void postpone(Item item, String why, int seconds) {
+        /* Memory may well be there a little later, once some has been freed. */
+        private void shortOfMemory(Item item) {
+            Runnable free = lowMemory;
+            if (free != null) {
+                free.run();
+            }
+            boolean last;
+            synchronized (Uploader.this) {
+                last = ++shortages >= MEMORY_TRIES;
+                if (last) {
+                    shortages = 0;
+                }
+            }
+            if (last) {
+                fail(item, "Not enough memory");
+            } else {
+                postpone(item, "Not enough memory", 0, false);
+            }
+        }
+
+        /*
+         * The item stays in line and everything waits a while.
+         *
+         * @param network whether it is the network that failed
+         */
+        private void postpone(Item item, String why, int seconds, boolean network) {
             synchronized (Uploader.this) {
                 if (worker != this) {
                     return;
@@ -591,7 +674,9 @@ public final class Uploader {
                     seconds = DELAYS[Math.min(failures, DELAYS.length - 1)];
                 }
                 failures++;
-                retryAt = System.currentTimeMillis() + seconds * 1000L;
+                long now = System.currentTimeMillis();
+                retryAt = now + seconds * 1000L;
+                lostAt = network ? now : 0;
                 message = why;
             }
             note(item, why, Item.QUEUED);

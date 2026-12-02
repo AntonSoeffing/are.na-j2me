@@ -4,7 +4,7 @@
 #   .\build.ps1 -Target emutest    the emulator checks (see tools\emulator-test.ps1)
 #   .\build.ps1 -NoSign            build without signing
 param(
-    [ValidateSet('app', 'probe', 'emutest')][string]$Target = 'app',
+    [ValidateSet('app', 'probe', 'emutest', 'showcase')][string]$Target = 'app',
     [switch]$NoSign
 )
 
@@ -21,7 +21,7 @@ $record = 'javax.microedition.media.control.RecordControl'
 # One MIDlet per suite: with more, the phone asks which to start every time.
 $targets = @{
     app = @{
-        File = 'Arena'; Name = 'Are.na'; Version = '0.8.0'
+        File = 'Arena'; Name = 'Are.na'; Version = '0.9.0'
         Class = 'arena.midlet.ArenaMidlet'
         Sources = @('src')
         Resources = 'res'
@@ -45,6 +45,14 @@ $targets = @{
         Libraries = 'cldcapi11', 'midpapi20', 'jsr75', 'mmapi'
         Permissions = "$socket, $files, $camera, $record"
     }
+}
+$targets.showcase = @{
+    File = 'ArenaShowcase'; Name = 'Arena Showcase'; Version = '1.0.0'
+    Class = 'arena.emutest.ShowcaseMIDlet'
+    Sources = 'src', 'emutest\src'
+    Resources = 'build\showcase-res'
+    Libraries = 'cldcapi11', 'midpapi20', 'jsr75', 'mmapi'
+    Permissions = "$socket, $files, $camera, $record"
 }
 $t = $targets[$Target]
 

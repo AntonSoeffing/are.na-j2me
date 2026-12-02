@@ -7,6 +7,7 @@ import arena.net.GzipInputStream;
 import arena.net.HttpClient;
 import arena.net.HttpResponse;
 import arena.net.HttpStatusException;
+import arena.net.NoConnectionException;
 import arena.net.ResponseHandler;
 import arena.net.StallGuard;
 import arena.tls.ServerCheckException;
@@ -405,6 +406,33 @@ public final class NetTest {
             check(false, "refused");
         } catch (ServerCheckException e) {
             check(server.dials == 1, "not retried");
+        }
+
+        // No connection at all is said plainly, and what happened is kept.
+        server = new ScriptedServer();
+        server.refusal = new IOException("Error in socket::open()");
+        http = client(server);
+        try {
+            http.get("/a", "", new Body());
+            check(false, "unreachable");
+        } catch (NoConnectionException e) {
+            equal("No connection", e.getMessage(), "message");
+            equal("api.are.na: Error in socket::open()", NoConnectionException.latest(), "reason");
+            check(server.dials == HttpClient.ATTEMPTS && http.replies() == 0, "retried first");
+        }
+
+        // Replies are counted; a refusal is not one that shows anything new.
+        server = new ScriptedServer().connection(ok("a"), ok("b"),
+                reply("HTTP/1.1 404 Gone\r\nContent-Length: 0\r\n\r\n"));
+        http = client(server);
+        http.get("/a", "", new Body());
+        http.get("/b", "", new Body());
+        check(http.replies() == 2, "two replies");
+        try {
+            http.get("/c", "", new Body());
+            check(false, "404");
+        } catch (HttpStatusException e) {
+            check(http.replies() == 2, "no reply counted for an error");
         }
 
         // A handler that fails with an unchecked exception costs the connection.

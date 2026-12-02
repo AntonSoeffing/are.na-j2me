@@ -59,6 +59,11 @@ public final class Cache {
         }
     }
 
+    /** Gives up what is held in memory; what is kept from run to run stays. */
+    public void releaseMemory() {
+        memory.clear();
+    }
+
     public void clear() {
         memory.clear();
         if (disk != null) {

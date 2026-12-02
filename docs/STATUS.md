@@ -1,11 +1,21 @@
 # Status and handoff (2026-12-01)
 
-Read with `PLAN.md` (design) and `device-notes.md` (measurements from the phone).
+Read with `PLAN.md` (design), `device-notes.md` (measurements from the phone) and `install.md` (setting up a phone and a PC).
 
-## Next: M6
-M0 to M5 are done and in `master`, as app **0.8.0**: tested on the PC and in the emulator, and **the user reported on 2026-12-01 that it works on the phone**. The transcription Worker (next section) is also done, merged and in use. **Nothing is in progress and no fix is waiting.**
+## Next: M6 on the phone
+M0 to M5 are done and in `master`, as app **0.8.0**: tested on the PC and in the emulator, and **the user reported on 2026-12-01 that it works on the phone**. The transcription Worker (further down) is also done, merged and in use.
 
-M6, "hardening" in `PLAN.md`: memory and heap tuning, error and offline screens, battery (close sockets when idle), install docs. Not started. Start it on a new branch from `master`, and give the next phone build a higher version than 0.8.0. Also asked for by the user, not scheduled: a settings screen with a choice of start screen (photo size, voice quality, theme and cache limit are in the menu until then).
+**M6, app 0.9.0, is on the branch `m6-hardening`:** tested on the PC and in the emulator, **not yet on the phone**, not merged. What it does is under "M6" below.
+
+To try on the phone:
+- The camera left alone for two minutes switches off; the centre key starts it. Does it start again as quickly as before?
+- A GIF stops after two minutes without a key, moves again at one, and stands still during a call or question.
+- Offline (no signal): browsing says "No connection". A queued capture is sent soon after browsing works again.
+- A 2 minute recording after much browsing. A photo at 1600x1200 likewise.
+- Going deep (channel, block, one of its channels, and so on) and back: pictures come back.
+- About, "Memory" after a long session (record it in `device-notes.md`).
+
+Not done: heap use has not been measured on the phone, so no limit was changed (memory cache 2 MB, GIF frames 2 MB, GIF file 1.5 MB). Also asked for by the user, not scheduled: a settings screen with a choice of start screen (photo size, voice quality, theme and cache limit are in the menu until then).
 
 The user flashed the phone on 2026-12-01 (debranding, done outside this project's work), which wiped it. 0.8.0 was copied back afterwards and works. Another flash would again need the root certificate (`signing\phone\arena-ca2.cer` with `default_upgrade.xml`, see `device-notes.md`), the app and the token file. The firmware at the top of `device-notes.md` is the one from before.
 
@@ -25,7 +35,7 @@ Asked for by the user after M5. A Cloudflare Worker, `arena-transcribe`, in `wor
 - **It also takes up test uploads:** any WAV block with the app's `arena_j2me` mark, in any channel. The tone that `desktop\test.ps1 -Upload` sends should come out as "no speech" and stay where it is (the model gave no text for a tone). A test recording with speech would end up in the user's `memo archive`.
 - Processor time on the free plan (limit 10 ms a run): 6 to 7 ms for most runs, 13 ms once, which was let through. If memos start being left untranscribed, look here first (`npx wrangler tail`).
 - Not asked for: converting recordings from before 2026-12-01 15:58 UTC (`SINCE`); a list of names (`WORDS`), as the user checks transcripts by hand.
-- Left in the test channel: ten blocks "Transcription check..." that may be deleted, and two earlier recordings of the user's that have the text as their description, from the first version.
+- The trials left blocks in the test channel; it was empty later on 2026-12-01. Two earlier recordings of the user's have the text as their description, from the first version.
 
 ## Two computers
 The user works on this project from two PCs.
@@ -106,6 +116,13 @@ The user works on this project from two PCs.
   - **Send order:** the latest queued first (`Item.queued`, outbox version 6); items queued together keep their order.
   - Tabs never cut a label short; About shows the free room.
 
+- **M6 (hardening), app 0.9.0** (branch `m6-hardening`):
+  - **Memory:** `Flow.makeRoom()` drops the pictures held in memory and those of the screens under the top one (`Screen.shed()`). It runs when the camera starts, before a recording, and when `OutOfMemoryError` stops a fetch, a decode or a send, which are then tried again. Screens three or more down give up their pictures in any case. The outbox gives an item up only after running out of memory three times.
+  - **Offline:** a connection that cannot be made reads "No connection" (`net/NoConnectionException`); the phone's own words are in About. A pause for network trouble ends early when browsing gets a reply, at the soonest 5 s after the failure (planned from the start, missing until now).
+  - **Threads:** a loader or uploader thread ended by something unforeseen is replaced at the next call; before, browsing or sending stayed dead until a restart.
+  - **Battery:** sockets already closed after 60 s unused. New: the viewfinder and animations stop after 2 minutes without a key (`Flow.idleLimit`), and animations also while covered.
+  - **Install docs:** `install.md`.
+
 - **Transcription** (2026-12-01, outside the milestones): `worker/`. First it wrote the words into the memo's description; the user then chose text blocks and an archive channel.
 
 ## Things to know
@@ -140,7 +157,7 @@ The user works on this project from two PCs.
 - `POST /v3/connections` for a block already in the channel: 422, "... must be unique within the scope of a channel". `ArenaApi.connect` counts that as done.
 - `/v3/search`: results have `can.add_to` for channels.
 - Uploads: `audio/amr`, `audio/3gpp`, `video/3gpp`, `audio/aac` and `application/octet-stream` are refused at presign ("Unsupported content type"). `audio/wav`, `audio/mpeg`, `audio/mp4` and `video/mp4` are accepted. A WAV file, PCM or mu-law, becomes an `Attachment` block served as `audio/x-wav`. The user checked on 2026-11-30 that a test tone sent this way can be heard on are.na.
-- Test uploads go only to the private channel `are.na-j2me-test` (id 6075269). Write access is confirmed. It holds test blocks, among them test tones (`W910i-wav-check`, `W910i-mulaw-check`).
+- Test uploads go only to the private channel `are.na-j2me-test` (id 6075269). Write access is confirmed. On 2026-12-01 it was **empty** (it had held test blocks and tones), so `desktop\test.ps1 -Browse` times out at its first step until the channel has blocks again; `-Upload` makes some.
 
 **Performance**
 - New connection about 4-5 s on EDGE, request on an open one 0.4-2.4 s.

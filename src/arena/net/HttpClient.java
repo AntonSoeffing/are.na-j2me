@@ -46,6 +46,7 @@ public final class HttpClient {
     private volatile long used;
     /* Set once any of the current try has been written. */
     private boolean written;
+    private volatile int replies;
 
     /** @param retryDelay milliseconds before the second try; doubled for the third */
     public HttpClient(String host, Dialer dialer, int retryDelay) {
@@ -131,6 +132,11 @@ public final class HttpClient {
         return link != null;
     }
 
+    /** Successful replies so far; a rise shows that the network works. */
+    public int replies() {
+        return replies;
+    }
+
     /** Milliseconds since the open connection last carried something. */
     public long idleTime() {
         return System.currentTimeMillis() - used;
@@ -174,6 +180,7 @@ public final class HttpClient {
                 link.allowDelay((int) (body.length() * 1000L / SLOWEST_UPLOAD));
             }
             keep = receive(handler);
+            replies++;
             if (keep) {
                 link.expectTraffic(false);
                 used = System.currentTimeMillis();
@@ -213,7 +220,14 @@ public final class HttpClient {
     }
 
     private void connect() throws IOException {
-        Link fresh = dialer.dial(host, PORT);
+        Link fresh;
+        try {
+            fresh = dialer.dial(host, PORT);
+        } catch (ServerCheckException e) {
+            throw e;
+        } catch (IOException e) {
+            throw new NoConnectionException(host, e);
+        }
         synchronized (this) {
             link = fresh;
         }
