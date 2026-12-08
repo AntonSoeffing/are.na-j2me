@@ -307,6 +307,13 @@ public final class MediaTest {
         equal("image/gif", FileNames.pictureType("a.gif"), "gif");
         check(FileNames.pictureType("a.3gp") == null && FileNames.pictureType("jpg") == null,
                 "others");
+        equal("video/mp4", FileNames.videoType("MOV00001.3GP"), "3gp");
+        equal("video/mp4", FileNames.videoType("a.mp4"), "mp4");
+        check(FileNames.videoType("a.jpg") == null && FileNames.videoType("mp4") == null
+                && FileNames.videoType("a.amr") == null, "not a video");
+        equal("video/mp4", FileNames.type("a.3gp"), "either: video");
+        equal("image/png", FileNames.type("a.png"), "either: picture");
+        check(FileNames.type("notes.txt") == null, "either: neither");
         equal("b.jpg", FileNames.last("file:///c:/a/b.jpg"), "last part");
     }
 

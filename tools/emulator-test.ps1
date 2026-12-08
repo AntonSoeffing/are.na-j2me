@@ -19,7 +19,7 @@ try {
         -RedirectStandardOutput $log -RedirectStandardError "$run\emulator.err" -ArgumentList @(
         '-Xdevice:SonyEricsson_JP8_240x320_Emu', '-Xdomain:maximum',
         '-classpath', "`"$root\dist\ArenaEmuTest.jar`"", 'arena.emutest.EmuTestMIDlet')
-    $deadline = (Get-Date).AddSeconds(180)
+    $deadline = (Get-Date).AddSeconds(300)
     do {
         Start-Sleep -Seconds 2
         $done = (Test-Path $log) -and (Select-String -Path $log -Pattern 'EMUTEST DONE' -Quiet)

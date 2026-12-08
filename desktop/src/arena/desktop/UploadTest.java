@@ -671,6 +671,26 @@ public final class UploadTest {
                 && Exif.read(new ByteArrayInputStream(sent)).orientation == 6, "turned");
         check(Arrays.equals(files.contents.get("file:///c:/camera/t.jpg"), jpeg), "file kept");
 
+        // A video goes up as it is, told as MP4 under its own name.
+        rig = new Rig();
+        rig.uploader.setFiles(files);
+        String clip = "file:///c:/videos/MOV00001.3gp";
+        byte[] frames = new byte[3000];
+        for (int i = 0; i < frames.length; i++) {
+            frames[i] = (byte) i;
+        }
+        files.contents.put(clip, frames);
+        rig.server.connection(created(presignJson()), created("{}")).connection(ok(""));
+        item = rig.box.addFile("mk", 1, clip, frames.length, 0);
+        rig.box.queue(item, new long[] {5});
+        rig.uploader.sendNext();
+        check(rig.box.all().length == 0, "video sent");
+        check(rig.server.requests.get(0).indexOf("\"filename\":\"MOV00001.3gp\"") > 0
+                && rig.server.requests.get(0).indexOf("\"content_type\":\"video/mp4\"") > 0,
+                "video presigned: " + rig.server.requests.get(0));
+        check(rig.server.requests.get(1).indexOf("\r\nContent-Type: video/mp4\r\n") > 0,
+                "video put as MP4");
+
         // One that cannot be turned fails.
         rig = new Rig();
         rig.uploader.setFiles(files);
@@ -687,7 +707,7 @@ public final class UploadTest {
             MemoryFiles other = new MemoryFiles();
             other.refuse = i == 1;
             rig.uploader.setFiles(other);
-            Item bad = rig.box.addFile("mk", 1, i == 2 ? "file:///c:/a.3gp" : url, 5, 0);
+            Item bad = rig.box.addFile("mk", 1, i == 2 ? "file:///c:/a.amr" : url, 5, 0);
             rig.box.queue(bad, new long[] {5});
             rig.uploader.sendNext();
             check(bad.state == Item.FAILED && bad.problem.indexOf(why[i]) >= 0

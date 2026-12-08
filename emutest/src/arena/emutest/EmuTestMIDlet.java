@@ -802,6 +802,27 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
         press(SOFT_RIGHT);
         check(ui.top() instanceof HomeScreen && app.outbox.all().length == 0, "left");
 
+        // A video: in the grid with the pictures, sent as MP4, and never opened to look at.
+        byte[] video = new byte[20000];
+        Thread.sleep(1100);
+        writeFile(pictures + "MOV00001.3gp", video);
+        press(LEFT);
+        Thread.sleep(2000);
+        shot("58-grid-video");
+        press('*');
+        check("Gallery".equals(ui.top().title()), "no view of a video: " + ui.top().title());
+        shot("58-grid-video-no-view");
+        int before = server.uploaded;
+        press('#');
+        for (int i = 0; i < 200 && app.outbox.all().length > 0; i++) {
+            Thread.sleep(50);
+        }
+        check(server.uploaded == video.length && before != video.length,
+                "video sent whole: " + server.uploaded);
+        check(server.lastPut.indexOf("Content-Type: video/mp4") > 0, "as MP4");
+        check(exists(pictures + "MOV00001.3gp"), "video kept");
+        TokenFile.delete(pictures + "MOV00001.3gp");
+
         // A file that goes before it is sent: the item says so.
         server.mode = FakeAreNa.SILENT;
         press(LEFT);

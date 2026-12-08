@@ -14,7 +14,7 @@ import javax.microedition.lcdui.Graphics;
 import javax.microedition.lcdui.Image;
 
 /**
- * The pictures on the phone as a grid, newest first. The centre key marks them;
+ * The pictures and videos on the phone as a grid, newest first. The centre key marks them;
  * the marked ones, or else the one under the cursor, go to the channels chosen
  * next. The list is made anew for each visit.
  */
@@ -81,8 +81,8 @@ final class GalleryScreen extends Screen {
         if (all == null || all.length == 0) {
             g.setFont(Theme.MEDIUM);
             g.setColor(Theme.MUTED);
-            String text = problem != null ? problem : all != null ? "No pictures found."
-                    : "Looking for pictures... " + (found > 0 ? String.valueOf(found) : "");
+            String text = problem != null ? problem : all != null ? "No pictures or videos."
+                    : "Looking for files... " + (found > 0 ? String.valueOf(found) : "");
             Text.paragraph(g, text, Theme.MARGIN, Theme.MARGIN, width - 2 * Theme.MARGIN);
             return;
         }
@@ -143,6 +143,8 @@ final class GalleryScreen extends Screen {
         if (view instanceof Image) {
             g.drawImage((Image) view, x + width / 2, y + height / 2,
                     Graphics.HCENTER | Graphics.VCENTER);
+        } else if (picture.video) {
+            paintVideo(g, picture, x + width / 2, y + FRAME, innerHeight);
         } else if (view == NONE) {
             // The name is all there is to tell it by.
             g.setFont(Theme.SMALL);
@@ -162,12 +164,34 @@ final class GalleryScreen extends Screen {
         }
     }
 
+    /* No frame of a video can be had: a play sign and its size stand for it. */
+    private void paintVideo(Graphics g, Picture video, int middle, int top, int height) {
+        int line = Theme.SMALL.getHeight();
+        int sign = Math.max(Math.min(height - line - 6, 18), 6);
+        int y = top + (height - sign - line - 2) / 2;
+        g.setColor(Theme.MUTED);
+        g.fillTriangle(middle - sign / 3, y, middle - sign / 3, y + sign,
+                middle + sign / 2, y + sign / 2);
+        g.setFont(Theme.SMALL);
+        g.drawString(size(video.size), middle, y + sign + 2, Graphics.TOP | Graphics.HCENTER);
+    }
+
+    /* A file's size, in MB once KB would be a long number. */
+    static String size(int bytes) {
+        if (bytes < 1000 * 1024) {
+            return bytes / 1024 + " KB";
+        }
+        int tenths = (int) (bytes * 10L / (1024 * 1024));
+        return tenths / 10 + "." + tenths % 10 + " MB";
+    }
+
     private String footer(Picture current) {
         if (notice != null) {
             return notice;
         }
         if (markedCount == 0) {
-            return date(current.modified) + "   " + current.size / 1024 + " KB   * view";
+            return date(current.modified) + "   " + size(current.size)
+                    + (current.video ? "   video" : "   * view");
         }
         int last = flow.lastChannels().length;
         return (last > 0 ? "# same as last (" + last + ")   " : "") + "C unmarks all";
@@ -219,7 +243,11 @@ final class GalleryScreen extends Screen {
                 notice = "Nothing sent before";
             }
         } else if (key == '*') {
-            ui().push(new PictureScreen(flow, this, selected, all[selected]));
+            if (all[selected].video) {
+                notice = "No preview of videos";
+            } else {
+                ui().push(new PictureScreen(flow, this, selected, all[selected]));
+            }
         } else {
             return false;
         }
@@ -290,7 +318,7 @@ final class GalleryScreen extends Screen {
         } catch (SecurityException e) {
             problem = "Reading files was not allowed";
         } catch (OutOfMemoryError e) {
-            problem = "Not enough memory to list the pictures";
+            problem = "Not enough memory to list the files";
         } catch (Throwable e) {
             problem = "No list: " + e.getMessage();
         }
@@ -365,7 +393,7 @@ final class GalleryScreen extends Screen {
         }.start();
     }
 
-    /* The next picture on this page or the one after it that has no view yet. */
+    /* The next picture on this page or the one after it that has no view yet; videos get none. */
     private synchronized Picture wanted() {
         Picture[] all = pictures;
         if (all == null) {
@@ -373,7 +401,7 @@ final class GalleryScreen extends Screen {
         }
         int end = Math.min(all.length, (first + 2 * rows) * COLUMNS);
         for (int i = first * COLUMNS; i < end; i++) {
-            if (!views.containsKey(key(all[i]))) {
+            if (!all[i].video && !views.containsKey(key(all[i]))) {
                 return all[i];
             }
         }

@@ -40,7 +40,7 @@ final class PictureScreen extends Screen {
     }
 
     protected String badge() {
-        return picture.size / 1024 + " KB";
+        return GalleryScreen.size(picture.size);
     }
 
     protected String leftLabel() {

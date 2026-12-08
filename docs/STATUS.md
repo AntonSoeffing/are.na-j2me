@@ -33,6 +33,13 @@ Asked for by the user after M5. A Cloudflare Worker, `arena-transcribe`, in `wor
 - Not asked for: converting recordings from before 2026-12-01 15:58 UTC (`SINCE`); a list of names (`WORDS`), as the user checks transcripts by hand.
 - The trials left blocks in the test channel; it was empty later on 2026-12-01. Two earlier recordings of the user's have the text as their description, from the first version.
 
+## Videos from the gallery (app 0.10.0, 2026-12-07)
+Tested on the PC and in the emulator, **not yet on the phone**. Asked for by the user.
+- The gallery also lists `.3gp` and `.mp4`, and looks in `fileconn.dir.videos` and `videos/` on the card. A video is a play sign with its size: no preview, no turning, no playing.
+- Are.na refuses `video/3gpp`, so both are sent as `video/mp4` under their own names. Checked from the PC with two generated 3 s clips (H.263 with AMR, MPEG-4 with AAC, both in 3GP): accepted, stored as `.mp4` attachments served as `video/quicktime`, no preview picture. They are in the test channel.
+- Not known: what codecs the W910i's camera writes, and whether Are.na's page plays them (browsers generally play neither H.263 nor AMR). Nothing on the phone can convert them.
+- A large video holds up the outbox while it uploads (one thread), and starts over if the connection drops.
+
 ## Public release
 The repository is public (2026-12-02). Releases are signed with **separate keys**, `signing-release\` ("Arena J2ME Release 1", not in git), never with `signing\`, because whoever puts the release root on a phone trusts everything signed with it. `.\tools\make-release.ps1` builds from a clean commit into `dist-release\` (jar, jad, root certificate and XML, `NOTICE.txt`, `SHA256SUMS.txt`, a zip).
 - [ ] Back up `signing-release\` outside the computer. If it is lost, no release can be signed again that phones with its root will accept.

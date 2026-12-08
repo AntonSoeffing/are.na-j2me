@@ -116,7 +116,7 @@ final class PickerScreen extends ChannelTabsScreen {
         }
         // A title belongs to one new capture.
         String more = items[0].kind == Item.CONNECT ? ""
-                : items.length > 1 ? "   " + items.length + " pictures" : "   * title";
+                : items.length > 1 ? "   " + items.length + " files" : "   * title";
         if (p.markedCount() > 0) {
             return "C unmarks all" + more;
         }

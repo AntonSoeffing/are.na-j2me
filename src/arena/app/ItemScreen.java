@@ -1,5 +1,6 @@
 package arena.app;
 
+import arena.media.FileNames;
 import arena.store.Item;
 import arena.ui.ListScreen;
 import arena.ui.Theme;
@@ -108,7 +109,9 @@ final class ItemScreen extends ListScreen {
         if (item.state == Item.FAILED) {
             actions.addElement(RETRY);
         }
-        if (item.kind != Item.NOTE && item.kind != Item.CONNECT) {
+        // A video cannot be shown.
+        if (item.kind != Item.NOTE && item.kind != Item.CONNECT
+                && !(item.kind == Item.FILE && FileNames.videoType(item.file) != null)) {
             actions.addElement(item.kind == Item.VOICE ? PLAY
                     : item.kind == Item.FILE ? PICTURE : PHOTO);
         }

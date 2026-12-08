@@ -780,7 +780,7 @@ public final class Uploader {
         if (item.kind == Item.VOICE) {
             return "audio/wav";
         }
-        String type = FileNames.pictureType(item.file);
+        String type = FileNames.type(item.file);
         if (type == null) {
             throw new Refused("Not a kind of file that can be sent");
         }

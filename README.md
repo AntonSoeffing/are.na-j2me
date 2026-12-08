@@ -1,6 +1,6 @@
 # Are.na for the Sony Ericsson W910i
 
-An [Are.na](https://www.are.na) client for a 2008 feature phone, written in Java ME (CLDC 1.1 / MIDP 2.0). Its main job is **fast capture on the go**: write a note, take a photo, record a voice memo or pick pictures from the gallery, and send each to one or several channels. It also browses your channels, searches Are.na and shows blocks.
+An [Are.na](https://www.are.na) client for a 2008 feature phone, written in Java ME (CLDC 1.1 / MIDP 2.0). Its main job is **fast capture on the go**: write a note, take a photo, record a voice memo or pick pictures and videos from the gallery, and send each to one or several channels. It also browses your channels, searches Are.na and shows blocks.
 
 > **Unofficial.** This is a hobby project. It is not made, endorsed or supported by Are.na. "Are.na" is their name; it is used here only to say what the app talks to.
 
@@ -13,7 +13,7 @@ An [Are.na](https://www.are.na) client for a 2008 feature phone, written in Java
   - **Note**: type text; it is saved as you type.
   - **Camera**: 640x480 up to 1600x1200 (the default).
   - **Voice**: hold the centre key to record, up to 2 minutes. Are.na refuses AMR, so it records WAV (mu-law, or 16 bit if you choose).
-  - **Gallery**: a grid of the pictures on the phone; mark up to 20 and send them in one go. JPEGs can be turned before sending without re-encoding.
+  - **Gallery**: a grid of the pictures and videos on the phone; mark up to 20 and send them in one go. JPEGs can be turned before sending without re-encoding. Videos (3GP, MP4) are sent as they are, without a preview; whether one plays on are.na depends on the browser and on what the phone recorded it with.
   - Each can go to **several channels**. The picker lists recent ones first and finds the rest by T9 digit search. A new channel can be made from there.
 - **Outbox**: everything is queued on the phone and sent in the background, with retries. It survives bad EDGE connections, a lost reply (nothing is sent twice) and restarts.
 - **Browse and search**: your channels, the network you follow and all of Are.na; channels as a grid of 1 to 3 columns; a block as the Are.na square, with its info and every channel it is in. Connect a block to more channels, or remove it from some. Animated GIFs play. Emoji are drawn. There is a dark theme.
@@ -21,7 +21,7 @@ An [Are.na](https://www.are.na) client for a 2008 feature phone, written in Java
 - **Low-end care**: it copes with running out of memory and storage, with no signal, and saves battery by stopping the viewfinder and animations when idle.
 - **Voice memos to text** (optional, not part of the app): a small Cloudflare Worker, in [`worker/`](worker), turns your recordings into text blocks.
 
-The app is at **version 0.9.0**. It has been used on one W910i; see [what has and has not been tried](docs/STATUS.md). Other Sony Ericsson Java Platform 8 phones may work too (K850, W890, C902 and so on), but nothing here was tried on them.
+The code is at **version 0.10.0**; the [prebuilt release](https://github.com/AntonSoeffing/are.na-j2me/releases/latest) is 0.9.0, without videos. It has been used on one W910i; see [what has and has not been tried](docs/STATUS.md). Other Sony Ericsson Java Platform 8 phones may work too (K850, W890, C902 and so on), but nothing here was tried on them.
 
 ## How it works, in short
 A 2008 phone cannot talk to today's web with what it has: its own HTTPS speaks TLS 1.0, and Are.na needs TLS 1.2. So the app carries **its own TLS 1.2 client** (X25519, AES-128-GCM; based on [TinyTLS](https://github.com/gtrxAC/Discofi)) and checks the servers' certificates against a short list of pinned issuers. The phone also only lets a **signed** app open network connections without asking at every step, and only trusts a signature that leads to a root certificate on the phone. That is why installing involves **making your own signing key and putting its root certificate onto the phone** (step 4 below). There is no way around this on this phone.

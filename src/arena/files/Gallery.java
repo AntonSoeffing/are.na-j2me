@@ -8,7 +8,7 @@ import javax.microedition.io.Connector;
 import javax.microedition.io.file.FileConnection;
 
 /**
- * The picture files in a few folders and the folders inside them. Listing can
+ * The picture and video files in a few folders and the folders inside them. Listing can
  * put up a permission prompt and takes a while, so do not do it on the UI
  * thread.
  */
@@ -29,15 +29,27 @@ public final class Gallery {
         this.folders = folders;
     }
 
-    /** Where the W910i keeps pictures: its own memory and the memory card. */
+    /** Where the W910i keeps pictures and videos: its own memory and the memory card. */
     public static String[] phoneFolders() {
         String camera = property("fileconn.dir.photos", "file:///c:/camera/");
+        String videos = property("fileconn.dir.videos", "file:///c:/videos/");
         String card = property("fileconn.dir.memorycard", "file:///e:/");
-        return new String[] {camera, "file:///c:/pictures/", card + "DCIM/", card + "pictures/"};
+        String[] all = {camera, "file:///c:/pictures/", videos, card + "DCIM/",
+            card + "pictures/", card + "videos/"};
+        // A folder named twice would show its files twice.
+        Vector once = new Vector();
+        for (int i = 0; i < all.length; i++) {
+            if (!once.contains(all[i])) {
+                once.addElement(all[i]);
+            }
+        }
+        String[] folders = new String[once.size()];
+        once.copyInto(folders);
+        return folders;
     }
 
     /**
-     * @return the pictures, newest first
+     * @return the pictures and videos, newest first
      * @throws IOException       if this phone gives no file access
      * @throws SecurityException if nothing was found and some place was refused
      */
@@ -123,7 +135,7 @@ public final class Gallery {
                     if (depth > 0) {
                         look(folder + name, depth - 1);
                     }
-                } else if (FileNames.pictureType(name) != null) {
+                } else if (FileNames.type(name) != null) {
                     add(folder + name, name);
                 }
             }
