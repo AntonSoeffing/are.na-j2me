@@ -26,6 +26,7 @@ import arena.sync.ChannelCreation;
 import arena.sync.ChannelSync;
 import arena.sync.Feed;
 import arena.sync.Loader;
+import arena.sync.Updates;
 import arena.sync.Uploader;
 import arena.tls.CertificateCache;
 import arena.tls.ServerCheckException;
@@ -52,6 +53,16 @@ public final class App implements Ui.KeyListener {
     public static final String NOTE_STORE = "note";
     public static final String CACHE_STORE = "cache";
     public static final String CACHE_LIST_STORE = "cachelist";
+    public static final String UPDATE_STORE = "update";
+
+    /** What hands the phone a newer version to install. */
+    public interface Installer {
+        /**
+         * Gives the phone the address of a JAD and leaves the app. False if the
+         * phone will not take it. May block.
+         */
+        boolean install(String url);
+    }
 
     /** The photo sizes on offer, width and height. */
     private static final int[][] PHOTO_SIZES = {{640, 480}, {1280, 960}, {1600, 1200}};
@@ -78,6 +89,10 @@ public final class App implements Ui.KeyListener {
     public final Loader pictures;
     /** Pictures and pages of channels fetched before. */
     public final Cache cache;
+    /** Whether a newer version is published; off unless the build says where. */
+    public final Updates updates;
+    private Installer installer;
+    private Runnable updateWatch;
     /* The columns of the grid of a channel's contents. */
     private int columns = 3;
     /* An index into CACHE_LIMITS; 1 MB until another is chosen. */
@@ -155,6 +170,30 @@ public final class App implements Ui.KeyListener {
         };
         pages.setReached(heard);
         pictures.setReached(heard);
+        updates = new Updates(new RmsBlobStore(UPDATE_STORE));
+        updates.setListener(new Runnable() {
+            public void run() {
+                changed();
+                Runnable watch = updateWatch;
+                if (watch != null) {
+                    watch.run();
+                }
+            }
+        });
+    }
+
+    /** Whom to tell, besides the screen, when a check for updates has finished. */
+    void watchUpdates(Runnable watch) {
+        updateWatch = watch;
+    }
+
+    public void setInstaller(Installer installer) {
+        this.installer = installer;
+    }
+
+    /** Has the phone install the published version over this one. */
+    boolean install() {
+        return installer != null && installer.install(updates.url());
     }
 
     /** The token, whenever one may be sent. */
@@ -738,6 +777,7 @@ public final class App implements Ui.KeyListener {
         }
         stopRefresh();
         stopNetwork();
+        updates.stop();
         cache.flush();
         saveSeed();
         saveCertificates();
@@ -824,7 +864,7 @@ public final class App implements Ui.KeyListener {
         }
     }
 
-    private static String age(long milliseconds) {
+    static String age(long milliseconds) {
         long minutes = milliseconds / 60000;
         if (minutes < 0) {
             return "date unknown";

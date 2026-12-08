@@ -30,7 +30,7 @@ $record = 'javax.microedition.media.control.RecordControl'
 # One MIDlet per suite: with more, the phone asks which to start every time.
 $targets = @{
     app = @{
-        File = 'Arena'; Name = 'Are.na'; Version = '0.10.0'
+        File = 'Arena'; Name = 'Are.na'; Version = '0.11.0'
         Class = 'arena.midlet.ArenaMidlet'
         Sources = @('src')
         Resources = 'res'
@@ -102,6 +102,15 @@ $attributes = @(
     'MicroEdition-Profile: MIDP-2.0'
     "MIDlet-Permissions: $($t.Permissions)"
 )
+# Over-the-air updates of your own builds (tools\publish.ps1). update.txt, not in git, says where:
+#   url http://your.host/some/folder
+# Only for builds signed with your own keys: a release must not look for updates there.
+$updates = Join-Path $root 'update.txt'
+if ($Target -eq 'app' -and $SigningDir -eq 'signing' -and (Test-Path $updates)) {
+    $where = (Get-Content $updates | Where-Object { $_ -match '^url\s+http://' }) -replace '^url\s+', ''
+    if (-not $where) { throw 'update.txt needs a line "url http://host/folder".' }
+    $attributes += "Arena-Update: $($where.Trim().TrimEnd('/'))/Arena.jad"
+}
 $manifest = "$build\manifest.mf"
 # Manifest lines are limited to 72 bytes; the rest goes on lines starting with a space.
 $wrapped = $attributes | ForEach-Object {

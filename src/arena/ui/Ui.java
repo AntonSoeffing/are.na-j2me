@@ -140,6 +140,13 @@ public final class Ui extends Canvas {
         return getHeight() - contentTop() - (Theme.BOLD.getHeight() + 6);
     }
 
+    /** Whether the canvas is what the phone shows, as last told. */
+    public boolean isOnDisplay() {
+        synchronized (screens) {
+            return visible;
+        }
+    }
+
     protected void showNotify() {
         Screen screen;
         synchronized (screens) {
@@ -179,14 +186,27 @@ public final class Ui extends Canvas {
 
         String badge = screen.badge();
         int edge = width - Theme.CORNER;
-        int room = edge - Theme.MARGIN;
+        // Where what stands at the right begins.
+        int taken = edge;
         if (badge != null) {
             g.setFont(Theme.SMALL);
             g.setColor(Theme.MUTED);
             g.drawString(badge, edge, (header - Theme.SMALL.getHeight()) / 2,
                     Graphics.TOP | Graphics.RIGHT);
-            room -= Theme.SMALL.stringWidth(badge) + Theme.MARGIN;
+            taken -= Theme.SMALL.stringWidth(badge) + Theme.MARGIN;
         }
+        String alert = screen.alert();
+        if (alert != null) {
+            int wide = Theme.SMALL.stringWidth(alert) + 2 * Theme.MARGIN;
+            g.setColor(Theme.PRIVATE);
+            g.fillRoundRect(taken - wide, 3, wide, header - 7, 6, 6);
+            g.setFont(Theme.SMALL);
+            g.setColor(0xffffff);
+            g.drawString(alert, taken - wide + Theme.MARGIN,
+                    (header - Theme.SMALL.getHeight()) / 2, Graphics.TOP | Graphics.LEFT);
+            taken -= wide + Theme.MARGIN;
+        }
+        int room = taken - Theme.MARGIN;
         g.setFont(Theme.BOLD);
         g.setColor(Theme.TEXT);
         Text.draw(g, Text.fit(screen.title(), Theme.BOLD, room), Theme.MARGIN, 4,

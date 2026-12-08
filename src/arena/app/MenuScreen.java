@@ -18,6 +18,7 @@ public final class MenuScreen extends ListScreen {
     private static final String LIMIT = "Cache limit";
     private static final String CLEAR = "Clear cache";
     private static final String ABOUT = "About";
+    private static final String UPDATE = "Check for update";
 
     private final Flow flow;
     private final App app;
@@ -63,6 +64,8 @@ public final class MenuScreen extends ListScreen {
             app.nextCacheLimit();
         } else if (item == CLEAR) {
             app.cache.clear();
+        } else if (item == UPDATE) {
+            ui().replace(this, new UpdateScreen(app, null));
         } else if (item == IMPORT) {
             ui().replace(this, new SetupScreen(app));
         } else if (item == FORGET) {
@@ -80,6 +83,11 @@ public final class MenuScreen extends ListScreen {
 
     private Vector items() {
         Vector items = new Vector();
+        // At the top when there is something to install, else further down.
+        boolean ready = app.updates.ready() != null;
+        if (ready) {
+            items.addElement(UPDATE);
+        }
         items.addElement(OUTBOX);
         if (app.account() != null) {
             items.addElement(app.isRefreshing() ? STOP : REFRESH);
@@ -93,11 +101,18 @@ public final class MenuScreen extends ListScreen {
         if (app.account() != null) {
             items.addElement(FORGET);
         }
+        if (!ready && app.updates.isOn()) {
+            items.addElement(UPDATE);
+        }
         items.addElement(ABOUT);
         return items;
     }
 
     private String label(String item) {
+        if (item == UPDATE) {
+            String ready = app.updates.ready();
+            return ready == null ? UPDATE : "Update to " + ready;
+        }
         if (item == OUTBOX) {
             int n = app.outbox.all().length;
             return n > 0 ? OUTBOX + " (" + n + ")" : OUTBOX;

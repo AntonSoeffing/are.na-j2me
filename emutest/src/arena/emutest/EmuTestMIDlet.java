@@ -12,6 +12,7 @@ import arena.net.Dialer;
 import arena.net.HttpClient;
 import arena.net.HttpResponse;
 import arena.net.HttpStatusException;
+import arena.net.Link;
 import arena.net.MidpSocketTransport;
 import arena.net.ResponseHandler;
 import arena.net.TlsDialer;
@@ -28,6 +29,7 @@ import arena.store.Item;
 import arena.store.Records;
 import arena.store.RmsBlobStore;
 import arena.store.TokenFile;
+import arena.sync.Updates;
 import arena.tls.CertificateCache;
 import arena.tls.PinnedVerifier;
 import arena.tls.Transport;
@@ -86,7 +88,14 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
     private FakeSound sound;
     /* The folder the gallery looks in. */
     private String pictures;
-    private boolean exited;
+    private volatile boolean exited;
+    /* The version the app is told it is, with an updater; null for none. */
+    private String version;
+    private UpdateHost updateHost;
+    /* What the phone was asked to install. */
+    private volatile String installed;
+
+    private static final String UPDATE_URL = "http://dl.example/f/arena/Arena.jad";
 
     protected void startApp() {
         if (!started) {
@@ -111,6 +120,7 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
             browsing();
             hardening();
             fullStorage();
+            updates();
         } catch (Throwable e) {
             check(false, "stopped: " + e);
             e.printStackTrace();
@@ -1812,6 +1822,19 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
             }
         });
         app.load();
+        if (version != null) {
+            updateHost = new UpdateHost();
+            app.updates.configure(UPDATE_URL, version, updateHost);
+            final App running = app;
+            app.setInstaller(new App.Installer() {
+                public boolean install(String url) {
+                    installed = url;
+                    running.shutdown();
+                    exited = true;
+                    return true;
+                }
+            });
+        }
         ui.push(new HomeScreen(flow, new Runnable() {
             public void run() {
                 app.shutdown();
@@ -1822,6 +1845,138 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
             ui.push(new SetupScreen(app));
         }
         Display.getDisplay(this).setCurrent(ui);
+    }
+
+    /* A newer version is published: asked about, put off, installed. */
+    private void updates() throws Exception {
+        Records.delete(App.UPDATE_STORE);
+        version = "0.11.0";
+        installed = null;
+        start(new FakeAreNa());
+        waitForTitle("Update");
+        check(updateHost.requests == 1, "asked at the start: " + updateHost.requests);
+        shot("u1-update-asked");
+        press(SOFT_LEFT);
+        Thread.sleep(200);
+        check("Update".equals(ui.top().title()) && installed == null,
+                "a press just as it appears does not install");
+        press(SOFT_RIGHT);
+        check(ui.top() instanceof HomeScreen && !exited, "later, and still running");
+        shot("u2-home-update");
+        press(SOFT_LEFT);
+        check("Menu".equals(ui.top().title()), "menu");
+        shot("u3-menu-update");
+        press(FIRE);
+        waitForTitle("Update");
+        waitForCheck();
+        press(SOFT_LEFT);
+        waitForInstall();
+
+        // Days later it asks again, and a key meant for the home screen is not lost.
+        app.updates.asked(System.currentTimeMillis() - Updates.SILENCE);
+        installed = null;
+        start(new FakeAreNa());
+        waitForTitle("Update");
+        press(DOWN);
+        check("Channels".equals(ui.top().title()), "the key did its work: " + ui.top().title());
+        press(SOFT_RIGHT);
+        Thread.sleep(200);
+        check(ui.top() instanceof HomeScreen && installed == null, "and it is not asked again");
+        app.shutdown();
+
+        app.updates.asked(System.currentTimeMillis() - Updates.SILENCE);
+        start(new FakeAreNa());
+        waitForTitle("Update");
+        Thread.sleep(1100);
+        press(SOFT_LEFT);
+        waitForInstall();
+
+        // As the published version: no question, no mark, and asking says so.
+        version = "0.11.9";
+        app.updates.asked(0);
+        start(new FakeAreNa());
+        Thread.sleep(300);
+        check(ui.top() instanceof HomeScreen && app.updates.ready() == null, "up to date");
+        press(SOFT_LEFT);
+        press(UP);
+        press(UP);
+        press(FIRE);
+        waitForTitle("Update");
+        waitForCheck();
+        check("ok".equals(app.updates.status()), "asked when wanted: " + app.updates.status());
+        shot("u4-update-latest");
+        press(SOFT_RIGHT);
+        press(SOFT_LEFT);
+        press(UP);
+        press(FIRE);
+        check("About".equals(ui.top().title()), "about: " + ui.top().title());
+        shot("u5-about");
+        app.shutdown();
+        version = null;
+    }
+
+    private void waitForCheck() throws InterruptedException {
+        Thread.sleep(50);
+        for (int i = 0; i < 100 && app.updates.isChecking(); i++) {
+            Thread.sleep(50);
+        }
+        check(!app.updates.isChecking(), "check finished");
+    }
+
+    private void waitForInstall() throws InterruptedException {
+        for (int i = 0; i < 100 && !exited; i++) {
+            Thread.sleep(50);
+        }
+        check(UPDATE_URL.equals(installed) && exited, "installed and left: " + installed);
+    }
+
+    /* Hands out the JAD of a made-up version 0.11.9. */
+    private static final class UpdateHost implements Dialer {
+        volatile int requests;
+
+        public Link dial(String host, int port) {
+            return new Link() {
+                private InputStream answer = new ByteArrayInputStream(new byte[0]);
+
+                public InputStream input() {
+                    return new InputStream() {
+                        public int read() throws IOException {
+                            return answer.read();
+                        }
+
+                        public int read(byte[] b, int off, int len) throws IOException {
+                            return answer.read(b, off, len);
+                        }
+                    };
+                }
+
+                public OutputStream output() {
+                    return new OutputStream() {
+                        public void write(int b) {
+                        }
+
+                        public void flush() throws IOException {
+                            requests++;
+                            String jad = "MIDlet-Name: Are.na\r\nMIDlet-Version: 0.11.9\r\n"
+                                    + "MIDlet-Vendor: Arena J2ME\r\nMIDlet-Jar-Size: 400000\r\n"
+                                    + "Arena-Note: Made up for the emulator\r\n";
+                            answer = new ByteArrayInputStream(("HTTP/1.1 200 OK\r\n"
+                                    + "Content-Length: " + jad.length() + "\r\n\r\n" + jad)
+                                    .getBytes());
+                        }
+                    };
+                }
+
+                public void expectTraffic(boolean expected) {
+                }
+
+                public void allowDelay(int milliseconds) {
+                }
+
+                public void close() {
+                }
+            };
+        }
     }
 
     private void press(int code) throws InterruptedException {

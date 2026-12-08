@@ -5,6 +5,7 @@ import arena.ui.Keys;
 import arena.ui.Screen;
 import arena.ui.Text;
 import arena.ui.Theme;
+import arena.ui.Ui;
 import javax.microedition.lcdui.Font;
 import javax.microedition.lcdui.Graphics;
 
@@ -27,6 +28,34 @@ public final class HomeScreen extends Screen {
         this.flow = flow;
         app = flow.app;
         this.exit = exit;
+        app.watchUpdates(new Runnable() {
+            public void run() {
+                offerUpdate();
+            }
+        });
+    }
+
+    protected void shown() {
+        app.updates.checkIfDue(System.currentTimeMillis());
+        offerUpdate();
+    }
+
+    protected String alert() {
+        return app.updates.ready() == null ? null : "update";
+    }
+
+    /* Asks about a newer version, but only while this screen is what is looked at. */
+    private void offerUpdate() {
+        Ui ui = ui();
+        if (ui != null && ui.top() == this && ui.isOnDisplay()
+                && app.updates.takeQuestion(System.currentTimeMillis())) {
+            ui.push(new UpdateScreen(app, this));
+        }
+    }
+
+    /* A key that arrived at the question and was meant for here. */
+    void press(int key) {
+        key(key);
     }
 
     public String title() {

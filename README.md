@@ -21,7 +21,7 @@ An [Are.na](https://www.are.na) client for a 2008 feature phone, written in Java
 - **Low-end care**: it copes with running out of memory and storage, with no signal, and saves battery by stopping the viewfinder and animations when idle.
 - **Voice memos to text** (optional, not part of the app): a small Cloudflare Worker, in [`worker/`](worker), turns your recordings into text blocks.
 
-The code is at **version 0.10.0**; the [prebuilt release](https://github.com/AntonSoeffing/are.na-j2me/releases/latest) is 0.9.0, without videos. It has been used on one W910i; see [what has and has not been tried](docs/STATUS.md). Other Sony Ericsson Java Platform 8 phones may work too (K850, W890, C902 and so on), but nothing here was tried on them.
+The code is at **version 0.11.0**; the [prebuilt release](https://github.com/AntonSoeffing/are.na-j2me/releases/latest) is 0.9.0, without videos. It has been used on one W910i; see [what has and has not been tried](docs/STATUS.md). Other Sony Ericsson Java Platform 8 phones may work too (K850, W890, C902 and so on), but nothing here was tried on them.
 
 ## How it works, in short
 A 2008 phone cannot talk to today's web with what it has: its own HTTPS speaks TLS 1.0, and Are.na needs TLS 1.2. So the app carries **its own TLS 1.2 client** (X25519, AES-128-GCM; based on [TinyTLS](https://github.com/gtrxAC/Discofi)) and checks the servers' certificates against a short list of pinned issuers. The phone also only lets a **signed** app open network connections without asking at every step, and only trusts a signature that leads to a root certificate on the phone. That is why installing involves **making your own signing key and putting its root certificate onto the phone** (step 4 below). There is no way around this on this phone.
@@ -108,6 +108,8 @@ This makes `dist\Arena.jar` and `dist\Arena.jad`, signed with your key. For ever
 
 To update, overwrite both files and open the `.jad` again; keep the data if the phone asks.
 
+Optional, if you have somewhere to put files online: your builds can **update themselves over the air**. They then look once a day, say so, and install after you agree. It takes a host the phone can reach over plain HTTP and an `update.txt` naming it; see the head of `tools/publish.ps1`. The prebuilt release has no updater.
+
 **7. Give the app your token**
 1. Save the token, on its own, in a text file named `arena-token.txt`, and copy it into the phone's `other` folder.
 2. Start the app and press keys until it says 32 of 32. Their timing seeds the encryption.
@@ -129,6 +131,7 @@ Everything runs from PowerShell in the project folder.
 | `.\desktop\test.ps1 -Account -Upload -Browse` | Also use your token on Are.na. `-Upload` creates four blocks in one private test channel of yours, `-Browse` reads it. **Set `$env:ARENA_TEST_CHANNEL` to the id of a private channel you made for this** |
 | `.\tools\emulator-test.ps1` | Drives the whole app in the SE emulator by key codes, against a made-up server (needs Node and ffmpeg). Pictures of the screens go to `build\emulator-run` |
 | `.\tools\showcase.ps1` | Makes the presentation screenshots (needs a token, only to fetch public pictures; see the head of the script) |
+| `.\tools\publish.ps1` | Puts your own build online for the phone to update itself from (see the head of the script) |
 | `.\tools\make-release.ps1` | For the maintainer: builds the files of a public release with the separate release keys in `signing-release\` (see the head of the script) |
 | `sh tools/make-pins.sh` | Rebuilds the list of trusted certificate issuers (`src/arena/tls/Pins.java`) |
 

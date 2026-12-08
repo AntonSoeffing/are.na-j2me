@@ -4,6 +4,7 @@ import arena.net.NoConnectionException;
 import arena.store.Account;
 import arena.store.ChannelList;
 import arena.store.Entropy;
+import arena.sync.Updates;
 import arena.ui.Keys;
 import arena.ui.Screen;
 import arena.ui.Text;
@@ -70,7 +71,7 @@ final class AboutScreen extends Screen {
                 : account.userName.length() == 0 ? "not checked yet" : account.userName;
         long[] free = room;
         String unreached = NoConnectionException.latest();
-        return "Are.na for the W910i\n\nAccount: " + who
+        return "Are.na for the W910i " + app.updates.installed() + "\n\nAccount: " + who
                 + "\nChannels stored: " + (channels == null ? 0 : channels.size())
                 + "\nIn the outbox: " + app.outbox.all().length
                 + "\nRandom keys: " + app.entropy.keyCount() + " of " + Entropy.KEYS_NEEDED
@@ -80,7 +81,24 @@ final class AboutScreen extends Screen {
                 + "\nMemory: " + runtime.freeMemory() / 1024 + " KB free of "
                 + runtime.totalMemory() / 1024 + " KB"
                 + (unreached == null ? "" : "\n\nLast failed connection: " + unreached)
+                + updates()
                 + "\n\nEmoji: Twemoji, CC-BY 4.0";
+    }
+
+    /* Where updates come from and how the checks went; not the whole address. */
+    private String updates() {
+        Updates updates = app.updates;
+        if (!updates.isOn()) {
+            return "";
+        }
+        long at = updates.checkedAt();
+        String status = updates.status();
+        return "\n\nUpdates from " + updates.host()
+                + (at == 0 ? "\nNot checked yet"
+                        : "\nChecked " + App.age(System.currentTimeMillis() - at)
+                        + "\nPublished: " + updates.published())
+                + (status.length() == 0 || status.equals("ok") ? ""
+                        : "\nLast check failed: " + status);
     }
 
     private static String kilobytes(long bytes) {

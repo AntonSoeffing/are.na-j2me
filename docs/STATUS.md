@@ -33,6 +33,15 @@ Asked for by the user after M5. A Cloudflare Worker, `arena-transcribe`, in `wor
 - Not asked for: converting recordings from before 2026-12-01 15:58 UTC (`SINCE`); a list of names (`WORDS`), as the user checks transcripts by hand.
 - The trials left blocks in the test channel; it was empty later on 2026-12-01. Two earlier recordings of the user's have the text as their description, from the first version.
 
+## Over-the-air updates (app 0.11.0, 2026-12-08)
+Asked for by the user, after the same in their other app worked on the phone. Tested on the PC and in the emulator, **not yet on the phone**.
+- A build can look once a day for a newer version of itself. It then shows a red "update" on the home screen, puts "Update to x" at the top of the menu, and asks once over the home screen: "Install now" or "Later", silent for 3 days after that. Any other key closes the question and does what it does on the home screen, so capture is not held up.
+- Installing hands the JAD's address to the phone (`platformRequest`) and closes the app; the phone downloads, checks the signature and asks.
+- Only in builds signed with `signing\` when `update.txt` (not in git) names the place; releases never have it, and `make-release.ps1` checks. Publish with `.\tools\publish.ps1 -Note "..."` after raising the version.
+- **Plain HTTP**, check and install: the phone's own installer cannot do today's HTTPS. The signature protects the app; the check sends no token and nothing of the user's.
+- The first build with it has to reach the phone by cable or by opening the install address in the phone's browser.
+- Code: `sync/Updates`, `net/PlainDialer`, `app/UpdateScreen`; state in the record store `update`.
+
 ## Videos from the gallery (app 0.10.0, 2026-12-07)
 Tested on the PC and in the emulator, **not yet on the phone**. Asked for by the user.
 - The gallery also lists `.3gp` and `.mp4`, and looks in `fileconn.dir.videos` and `videos/` on the card. A video is a play sign with its size: no preview, no turning, no playing.

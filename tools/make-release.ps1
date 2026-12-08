@@ -22,6 +22,8 @@ if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 & (Join-Path $root 'build.ps1') -SigningDir $keys -DistDir $out | Out-Null
 if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) { throw 'build failed' }
 Remove-Item (Join-Path $out '*') -Include 'ArenaProbe.*', 'ArenaEmuTest.*', 'ArenaShowcase.*' -ErrorAction SilentlyContinue
+# A release must not look for updates where your own builds do (update.txt).
+if (Select-String -Path (Join-Path $out 'Arena.jad') -Pattern '^Arena-Update:' -Quiet) { throw 'The release has an update address in it.' }
 
 $version = ((Get-Content (Join-Path $out 'Arena.jad')) | Where-Object { $_ -like 'MIDlet-Version:*' }) -replace '^MIDlet-Version:\s*', ''
 $commit  = (git -C $root rev-parse --short HEAD).Trim()

@@ -37,6 +37,11 @@ public abstract class Screen {
         return null;
     }
 
+    /** A word to stand out in red beside the badge, or null. */
+    protected String alert() {
+        return null;
+    }
+
     /** Label of the left soft key, or null. */
     protected String leftLabel() {
         return null;

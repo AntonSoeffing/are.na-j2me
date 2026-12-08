@@ -45,6 +45,7 @@ Invoke-Check 'data tests' 'arena.desktop.DataTest'
 Invoke-Check 'media tests' 'arena.desktop.MediaTest'
 Invoke-Check 'upload tests' 'arena.desktop.UploadTest'
 Invoke-Check 'browse tests' 'arena.desktop.BrowseTest'
+Invoke-Check 'update tests' 'arena.desktop.UpdateTest'
 if (-not $Offline) {
     Invoke-Check 'TLS smoke test' 'arena.desktop.TlsSmoke'
 }

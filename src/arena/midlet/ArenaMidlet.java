@@ -10,6 +10,7 @@ import arena.capture.MmapiCamera;
 import arena.capture.MmapiSound;
 import arena.files.Gallery;
 import arena.net.MidpSocketTransport;
+import arena.net.PlainDialer;
 import arena.net.TlsDialer;
 import arena.net.TransportFactory;
 import arena.store.Entropy;
@@ -18,6 +19,7 @@ import arena.tls.PinnedVerifier;
 import arena.tls.Transport;
 import arena.ui.TextBoxEditor;
 import arena.ui.Ui;
+import javax.microedition.io.ConnectionNotFoundException;
 import javax.microedition.lcdui.Display;
 import javax.microedition.midlet.MIDlet;
 
@@ -44,6 +46,24 @@ public final class ArenaMidlet extends MIDlet {
             return;
         }
         app = create();
+        // The address is a line of the JAD, put there by the build.
+        app.updates.configure(getAppProperty("Arena-Update"), getAppProperty("MIDlet-Version"),
+                new PlainDialer(sockets(), STALL_TIMEOUT));
+        app.setInstaller(new App.Installer() {
+            public boolean install(String url) {
+                try {
+                    // The phone downloads it and asks; some only once the app has gone.
+                    platformRequest(url);
+                } catch (ConnectionNotFoundException e) {
+                    return false;
+                } catch (SecurityException e) {
+                    return false;
+                }
+                close();
+                notifyDestroyed();
+                return true;
+            }
+        });
         ui = new Ui(app);
         // Not the field: threads may still report after close() has cleared it.
         final Ui canvas = ui;
@@ -88,14 +108,19 @@ public final class ArenaMidlet extends MIDlet {
         }
     }
 
-    private static App create() {
-        Entropy entropy = new Entropy();
-        CertificateCache certificates = new CertificateCache();
-        final TlsDialer dialer = new TlsDialer(new TransportFactory() {
+    private static TransportFactory sockets() {
+        return new TransportFactory() {
             public Transport newTransport() {
                 return new MidpSocketTransport();
             }
-        }, entropy, new PinnedVerifier(certificates), STALL_TIMEOUT);
+        };
+    }
+
+    private static App create() {
+        Entropy entropy = new Entropy();
+        CertificateCache certificates = new CertificateCache();
+        final TlsDialer dialer = new TlsDialer(sockets(), entropy,
+                new PinnedVerifier(certificates), STALL_TIMEOUT);
         App app = new App(entropy, certificates, dialer, deviceKey());
         app.uploader.setIdleWork(new Runnable() {
             public void run() {
