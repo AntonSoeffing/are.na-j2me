@@ -81,6 +81,12 @@ There is no separate Back key. Activity menu key not recorded.
 ## Are.na 0.4.2 (2026-11-30, reported by the user)
 - Everything works, including upright gallery pictures and turning them.
 
+## Inner camera (probe `camprobe` 1.0.0, 2026-12-03, reported by the user)
+- None of these showed the inner camera: `capture://video` (also with `?camera=front`, `?camera=secondary`, `?camera=2`, `?devcam=1`, `?width=176&height=144`), `capture://devcam0`, `devcam1`, `devcam2`, `capture://image`.
+- List (C), from photos of 2026-12-04: `capture://video` OK, source 240x320. Its controls, all `com.sonyericsson.mmapi.control.*Imp`: Camera, Exposure, Flash, Focus, Snapshot, CameraVideo, ImageFormat; and one unnamed `SystemClass1475`. The standard interfaces for these offer no choice of camera.
+- Not recorded: what the other addresses answered (the list photographed held only the first).
+- Outside Java, a forum post reports the stock firmware recording with the inner camera through a video message (not tried here): <http://www.esato.com/board/viewtopic.php?topic=181234>.
+
 ## What the timings mean for the app
 - Keep the session open for a whole outbox flush: a new one costs 3.5-4.2 s, a request on an open one 0.4-0.8 s.
 - Generate the next X25519 key pair while idle (saves about 0.55 s per connection).

@@ -1,10 +1,11 @@
 # Builds a MIDlet suite: javac (JDK 8) -> preverify -> jar -> JAD -> sign.
 #   .\build.ps1                    build and sign the app (dist\Arena.jad)
 #   .\build.ps1 -Target probe      the device probe
+#   .\build.ps1 -Target camprobe   looks for the inner camera
 #   .\build.ps1 -Target emutest    the emulator checks (see tools\emulator-test.ps1)
 #   .\build.ps1 -NoSign            build without signing
 param(
-    [ValidateSet('app', 'probe', 'emutest', 'showcase')][string]$Target = 'app',
+    [ValidateSet('app', 'probe', 'camprobe', 'emutest', 'showcase')][string]$Target = 'app',
     [switch]$NoSign,
     # Keys to sign with, and where the result goes (see tools\make-release.ps1).
     [string]$SigningDir = 'signing',
@@ -44,6 +45,13 @@ $targets = @{
             'src\arena\media\Wav.java'
         Libraries = 'cldcapi11', 'midpapi20', 'jsr75', 'mmapi'
         Permissions = "$socket, $files, $record"
+    }
+    camprobe = @{
+        File = 'ArenaCamProbe'; Name = 'Camera Probe'; Version = '1.0.0'
+        Class = 'arena.probe.CameraProbe'
+        Sources = @('probe\src\arena\probe\CameraProbe.java')
+        Libraries = 'cldcapi11', 'midpapi20', 'mmapi'
+        Permissions = $camera
     }
     emutest = @{
         File = 'ArenaEmuTest'; Name = 'Arena Emulator Test'; Version = '1.0.0'
