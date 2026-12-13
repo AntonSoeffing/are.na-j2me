@@ -13,6 +13,8 @@ public final class Outbox {
     private final BlobStore media;
     /* Item objects, oldest first. */
     private final Vector list = new Vector();
+    /* False from a load() that did not finish: what was not read may still be on the phone. */
+    private boolean complete = true;
 
     /**
      * @param items where the items are described
@@ -25,6 +27,7 @@ public final class Outbox {
 
     /** Reads what was saved. Call once, before anything else. */
     public synchronized void load() throws IOException {
+        complete = false;
         list.removeAllElements();
         int[] ids = items.ids();
         sort(ids);
@@ -50,6 +53,7 @@ public final class Outbox {
                 media.delete(photos[i]);
             }
         }
+        complete = true;
     }
 
     /**
@@ -186,8 +190,9 @@ public final class Outbox {
         if (item.media != 0) {
             media.delete(item.media);
         }
-        if (list.isEmpty()) {
-            // Deleted records may keep their room; an empty store need not.
+        if (list.isEmpty() && complete) {
+            // Deleted records may keep their room; an empty store need not. Not if the
+            // list is empty for want of reading it: the photos of older drafts are there.
             media.deleteAll();
         }
     }

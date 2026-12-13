@@ -120,6 +120,7 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
             browsing();
             hardening();
             fullStorage();
+            numberedRecord();
             updates();
         } catch (Throwable e) {
             check(false, "stopped: " + e);
@@ -1725,6 +1726,10 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
             app.refresh();
             waitForRefresh();
             shot("e6-home-refreshed");
+            String refreshed = app.status();
+            System.out.println("refresh with no room: " + refreshed);
+            check(refreshed == null || refreshed.indexOf("Network") < 0,
+                    "no room is not told as a network failure: " + refreshed);
             press(DOWN);
             press(DOWN);
             press(FIRE);
@@ -1751,10 +1756,35 @@ public final class EmuTestMIDlet extends MIDlet implements Runnable {
             shotless();
             check(ui.failure() == null, "no screen failed after the restart: " + ui.failure());
             ui.popToRoot();
+            // Room again: no restart is needed for the list to be stored.
+            Records.delete(FILLER);
+            app.refresh();
+            waitForRefresh();
+            String again = app.status();
+            check(again == null || (again.indexOf("No room") < 0 && again.indexOf("Could not store") < 0),
+                    "the channel list is stored once there is room: " + again);
+            check(app.channels() != null, "channels after room is made");
             app.shutdown();
         } finally {
             Records.delete(FILLER);
         }
+    }
+
+    /* A store whose only record is not number 1, as a write with no room can leave it. */
+    private void numberedRecord() throws Exception {
+        String name = "emu-numbered";
+        Records.delete(name);
+        RecordStore store = RecordStore.openRecordStore(name, true);
+        store.addRecord(new byte[] {1}, 0, 1);
+        store.addRecord(new byte[] {2, 2}, 0, 2);
+        store.deleteRecord(1);
+        store.closeRecordStore();
+        byte[] read = Records.read(name);
+        check(read != null && read.length == 2, "the record is found by what it is, not its number");
+        Records.write(name, new byte[] {3, 3, 3});
+        read = Records.read(name);
+        check(read != null && read.length == 3, "and written where it is");
+        Records.delete(name);
     }
 
     /* The colour the screen has at this point. */

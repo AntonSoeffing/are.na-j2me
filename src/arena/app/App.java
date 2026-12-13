@@ -474,7 +474,7 @@ public final class App implements Ui.KeyListener {
                 Records.write(RECENT_STORE, recents.encode());
             } catch (Exception e) {
                 // It can still be chosen now.
-                problem = "Could not store the channel list";
+                problem = storing(e);
             }
         }
         changed();
@@ -536,7 +536,7 @@ public final class App implements Ui.KeyListener {
                     Records.write(RECENT_STORE, recents.encode());
                 } catch (Exception e) {
                     // The channel exists; the next fetch brings it back.
-                    problem = "Could not store the channel list";
+                    problem = storing(e);
                 }
             }
         }
@@ -881,7 +881,23 @@ public final class App implements Ui.KeyListener {
         return minutes / (24 * 60) + " days ago";
     }
 
+    /** Why the channel list could not be stored: the cause, not a guess at one. */
+    static String storing(Throwable e) {
+        return e instanceof RecordStoreFullException ? "No room to store the channel list"
+                : "Could not store the channel list: " + e;
+    }
+
+    /** A failure of the phone's storage, which is not the network's. */
+    static final class StoreFailure extends Exception {
+        StoreFailure(String message) {
+            super(message);
+        }
+    }
+
     static String describe(Throwable e) {
+        if (e instanceof StoreFailure) {
+            return e.getMessage();
+        }
         if (e instanceof RecordStoreFullException) {
             return "Not enough room on the phone";
         }
@@ -946,7 +962,7 @@ public final class App implements Ui.KeyListener {
                 keep(fetched);
             } catch (Throwable e) {
                 failure = describe(e);
-                if (!(e instanceof IOException)) {
+                if (!(e instanceof IOException) && !(e instanceof StoreFailure)) {
                     failure += " (" + doing + ")";
                 }
             } finally {
@@ -984,7 +1000,7 @@ public final class App implements Ui.KeyListener {
                     App.this.keep(CHANNEL_STORE, channels.encode());
                 } catch (Exception e) {
                     // Good for this run, at least.
-                    throw new IOException("No room to store the channel list");
+                    throw new StoreFailure(storing(e));
                 }
             }
         }

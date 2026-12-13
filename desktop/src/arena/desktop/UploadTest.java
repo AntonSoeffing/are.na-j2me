@@ -520,6 +520,29 @@ public final class UploadTest {
         box.load();
         check(media.entries.size() == 1 && box.all().length == 1, "kept when in doubt");
 
+        // A list that could not be read is empty, but the photos of what is in it are not
+        // to be given up with the last of what is new.
+        MemoryStore drafts = new MemoryStore();
+        MemoryStore photos = new MemoryStore();
+        Outbox earlier = new Outbox(drafts, photos);
+        earlier.add("d1", 1, "", new byte[] {1});
+        earlier.add("d2", 2, "", new byte[] {2});
+        drafts.unreadable = true;
+        Outbox unread = new Outbox(drafts, photos);
+        try {
+            unread.load();
+            check(false, "unreadable");
+        } catch (IOException e) {
+            check(true, "unreadable");
+        }
+        drafts.unreadable = false;
+        Item fresh = unread.add("d3", 3, "", new byte[] {3});
+        unread.remove(fresh);
+        equal(2, photos.entries.size(), "older photos kept");
+        Outbox reread = new Outbox(drafts, photos);
+        reread.load();
+        equal(2, reread.all().length, "older drafts still there");
+
         // No half captures when the phone is full.
         items.full = true;
         int before = media.entries.size();
