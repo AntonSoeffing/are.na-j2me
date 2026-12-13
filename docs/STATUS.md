@@ -33,7 +33,7 @@ Asked for by the user after M5. A Cloudflare Worker, `arena-transcribe`, in `wor
 - Not asked for: converting recordings from before 2026-12-01 15:58 UTC (`SINCE`); a list of names (`WORDS`), as the user checks transcripts by hand.
 - The trials left blocks in the test channel; it was empty later on 2026-12-01. Two earlier recordings of the user's have the text as their description, from the first version.
 
-## Full storage (app 0.11.1, 2026-12-13)
+## Full storage (app 0.11.1, published 2026-12-13)
 The same `store` package as takt, with the same findings. In the emulator a failed `setRecord` on a full store leaves the record listed but unreadable, which would keep every later read and write of that store failing even with room free (the "stuck even after freeing room" report). `Records.write` now adds the new record and deletes the old after, finds its value by enumeration (not as id 1), and rebuilds a store that fails for a reason other than being full. The channel list failure now says what it was: "No room to store the channel list", or "Could not store the channel list: <cause>", no longer "Network: No room..." (also for `keepFound` and `create`). `Outbox.remove` does not empty the photo store after a `load()` that did not finish. `Outbox.save` still overwrites drafts with `setRecord`: a failure there costs one draft, not the rest. Tests: `UploadTest` (unreadable outbox), and in `EmuTestMIDlet` `numberedRecord` and the refresh checks in `fullStorage`. **Not verified on the phone.**
 
 ## Over-the-air updates (app 0.11.0, 2026-12-08)
